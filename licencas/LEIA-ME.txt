@@ -1,0 +1,11 @@
+Componentes de terceiros distribuídos com o Ravel-Cleanup:
+
+- LibreHardwareMonitorLib 0.9.6, MPL-2.0: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+- DiskInfoToolkit 2.2.2, MPL-2.0 (baseado no CrystalDiskInfo): https://github.com/Blacktempel/DiskInfoToolkit
+- RAMSPDToolkit-NDD 1.6.4, MPL-2.0: https://github.com/Blacktempel/RAMSPDToolkit
+- CrystalDiskInfo, MIT, (C) hiyohiyo: referência para as regras de saúde de disco
+- HidSharp 2.6.4: https://software.seekye.com/hidsharp
+- PawnIO 2.2.0, GPL-2.0 com exceção: https://github.com/namazso/PawnIO (instalador oficial, redistribuído sem modificação)
+- .NET 10, MIT: https://github.com/dotnet
+
+Nenhum código do CPU-Z ou do Core Temp foi copiado. O Core Temp não foi descompilado: a licença dele proíbe.

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "previa",
+      "runtimeExecutable": "C:/Users/Admin/AppData/Local/Programs/Python/Python312/python.exe",
+      "runtimeArgs": ["C:/Users/Admin/Desktop/Ravel-Cleanup/testes/previa.py", "18990"],
+      "port": 18990
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+bin/
+obj/
+/app/
+/Ravel-Cleanup.exe
+logs/
+__pycache__/
+docs/evidencias/

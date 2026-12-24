@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -32 616 182" role="img" aria-label="Ravel-Cleanup"><g transform="matrix(1 0 -.231 1 35 0)"><g fill="#fff" fill-rule="evenodd"><path transform="translate(0)" d="M0 0H91C112 0 124 11 124 28V36C124 53 113 63 95 64L127 100H93L61 64H28V100H0V29H28V43H87C93 43 96 40 96 35V29C96 24 93 21 87 21H0Z"/><path transform="translate(131)" d="M46 0H84L130 100H99L91 82H38L30 100H0ZM65 22 83 62H46Z"/><path transform="translate(224)" fill="#c6f432" d="M0 0H31L65 73 111.500 -30H142.500L84 100H46Z"/><path transform="translate(361)" d="M0 0H106V21H0ZM0 29H28V40H96V60H28V79H106V100H0Z"/><path transform="translate(476)" d="M0 0H28V79H100V100H0Z"/></g><g transform="translate(174 118)" fill="none" stroke="#fff" stroke-width="7.5" stroke-miterlimit="8">
+      <path d="M44 3.75H12Q3.75 3.75 3.75 12V19Q3.75 27.25 12 27.25H44"/>
+      <path transform="translate(59)" d="M3.75 0V27.25H42"/>
+      <path transform="translate(115)" d="M44 3.75H3.75V27.25H44M3.75 15.5H40"/>
+      <path transform="translate(172)" fill="#fff" fill-rule="evenodd" stroke="none" d="M18 0H32L50 31H41L37.500 25H12.500L9 31H0ZM25 5 33.500 18H16.500Z"/>
+      <path transform="translate(236)" d="M3.75 31V3.75H10L36 27.25H42.25V0"/>
+      <path transform="translate(297)" d="M3.75 0V19Q3.75 27.25 12 27.25H34Q42.25 27.25 42.25 19V0"/>
+      <path transform="translate(358)" d="M3.75 31V3.75H36Q43.5 3.75 43.5 9.5V13.5Q43.5 19.5 36 19.5H3.75"/>
+    </g></g></svg>
