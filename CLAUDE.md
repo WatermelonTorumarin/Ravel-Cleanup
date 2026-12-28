@@ -1,6 +1,6 @@
 # Ravel-Cleanup: instruções para o frontend
 
-Backend e frontend estão prontos (0.5.1). O frontend fica em `src/RavelCleanup/wwwroot/` (HTML/CSS/JS estático, tudo local, sem CDN). Leia `docs/API.md` antes.
+Backend e frontend estão prontos (0.5.2). O frontend fica em `src/RavelCleanup/wwwroot/` (HTML/CSS/JS estático, tudo local, sem CDN). Leia `docs/API.md` antes.
 
 Pedido do usuário:
 - Botões por componente (processador, memória, SSD...) que resumem o estado: temperatura, uso e se está funcionando como deveria.
@@ -27,7 +27,7 @@ Ver as mudanças:
 - Abra por `Ravel-Cleanup.exe`: a página depende da sessão criada pelo backend e não funciona como arquivo solto.
 - Testes: `testar_api.py`, `testar_limites.py` e `testar_interface.py` em `testes/` (ver README.md). `testes/previa.py` mostra as telas com dados fictícios.
 
-Situação em 28/12/2026 (0.5.1):
+Situação em 28/12/2026 (0.5.2):
 - A interface cobre tudo que a API oferece. Visual: degradê verde no estilo do GR BKP, pedido pelo usuário; não trocar.
 - Mudou uma tela: rode `docs/manual/tirar_prints.py` e `gerar_manual.py`.
 - Logo escolhido pelo usuário: `icone/variacoes/6-pulso-bloco.svg` (RAVEL + pulso + CLEANUP em lima).

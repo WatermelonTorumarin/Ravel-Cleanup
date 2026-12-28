@@ -146,7 +146,7 @@ def solucionador():
     ok(f"{n} soluções simuladas na própria tela", n > 0 and pg.evaluate("location.hash").startswith("#/solucionador")); limpo("solucionador depois de simular")
     todos = pg.locator(".todos button")
     if todos.count(): todos.click(); ok("resolver todos lista as ações antes", d.locator("li").count() > 1 and "Impacto:" in d.inner_text()); dialogo("Simular"); pg.wait_for_selector(".andando"); ok("mostra barra e Cancelar", pg.get_by_role("progressbar").count() == 1 and botao("Cancelar").count() == 1); esperar("!document.querySelector('.andando')", 90); pg.locator(".det", has_text="nada foi alterado").wait_for(timeout=5000); ok("resolver todos simulado", "nada foi alterado" in texto())
-    ir("#/geral"); l = pg.locator("a[href^='#/solucionador/']").first; alvo = l.get_attribute("aria-label").replace("Resolver: ", ""); l.click(); pg.wait_for_timeout(300); ok("Resolver leva ao problema certo", pg.locator(".det h2").inner_text() in alvo, alvo)
+    ir("#/geral"); l = pg.locator("#conteudo a[href^='#/solucionador/']").first; alvo = l.get_attribute("aria-label").replace("Resolver: ", ""); l.click(); pg.wait_for_timeout(300); ok("Resolver leva ao problema certo", pg.locator(".det h2").inner_text() in alvo, alvo)
 
 
 def sem_sensores():
@@ -245,10 +245,33 @@ def testes_previa(cenario):
     cenario("nulos"); ir("#/testar"); pg.wait_for_selector(".pecas"); marcar("video", "placa-mae"); botao("Testar 2 componentes").click(); pg.wait_for_selector(".veredito", timeout=40000); ok("o que não deu para ler não vira saudável", pg.locator(".veredito .estado.desconhecido").count() == 1 and "Está tudo" not in texto()); limpo("resultado sem leitura")
 
 
+def volta_previa():
+    """O voltar fica no topo, fora da área que rola: numa tela longa ele não pode sumir."""
+    v, i = pg.locator("#voltar"), pg.locator("#inicio"); esta = lambda: pg.evaluate("location.hash || '#/'")
+    def clicar(b): b.click(); pg.wait_for_timeout(300)
+    ir("#/"); ok("início não mostra o voltar", not v.is_visible() and not i.is_visible())
+    for rota in ("#/geral", "#/componente/logs", "#/teste", "#/relatorios"):
+        ir("#/"); ir(rota); pg.evaluate("() => { const c = document.querySelector('#conteudo'); c.scrollTop = c.scrollHeight }"); r = v.bounding_box()
+        ok(f"{rota}: voltar à vista no canto, mesmo no fim da tela", r and r["x"] < 60 and r["y"] < 60 and pg.evaluate("() => { const r = voltar.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('#voltar') !== null }"), r)
+        clicar(v); ok(f"{rota}: volta para o início", esta() == "#/", esta())
+    ir("#/relatorios"); ok("vindo do início, só um botão", v.is_visible() and not i.is_visible())
+    pg.get_by_role("link", name="Abrir", exact=True).first.click(); pg.wait_for_timeout(400); rel = esta(); ok("abriu um relatório", rel.startswith("#/relatorio/"), rel)
+    clicar(v); ok("voltar leva à tela anterior", esta() == "#/relatorios", esta()); clicar(v); ok("e depois ao início", esta() == "#/", esta())
+    ir("#/geral"); ir("#/componente/logs"); ok("tela mais funda também tem o início", i.is_visible()); clicar(i); ok("início vai direto", esta() == "#/", esta())
+    ir("#/testar"); botao("Testar 5 componentes").click(); terminar("#/teste", 60); clicar(v); ok("depois do teste, volta para a escolha e não para a tarefa", esta() == "#/testar", esta()); clicar(v); ok("sem ficar indo e vindo", esta() == "#/", esta())
+    ir("#/relatorios"); ir(rel); pg.reload(); pg.wait_for_selector("#conteudo h1"); pg.wait_for_timeout(300); clicar(v); ok("janela recarregada volta para o início", esta() == "#/", esta())
+    ir("#/geral"); ir("#/componente/logs")
+    for w, h in LARGURAS:
+        pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(60)
+        ok(f"topo sem sobreposição em {w}", pg.evaluate("() => { const r = [...document.querySelectorAll('#volta a, header .logo, #encerrar')].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect()); return r.length >= 3 && r.every((x, n) => x.left >= 0 && x.right <= innerWidth && (!n || x.left >= r[n - 1].right)) }"))
+    pg.set_viewport_size({"width": 1180, "height": 860}); ir("#/")
+
+
 def previa():
     d = pg.locator("#dialogo")
     def cenario(c): ir("#/"); pg.goto(f"{BASE}/?previa={c}"); pg.wait_for_timeout(500)
     if a.parte != 1: testes_previa(cenario)
+    if a.parte != 1: cenario("ruim"); botao("Verificar tudo").click(); terminar("#/", 30); volta_previa()
     if a.parte == 2: return
     cenario("nulos"); ok("avisa que falta permissão", "sem permissão de administrador" in texto()); botao("Verificar tudo").click(); terminar("#/", 30); ir("#/geral"); limpo("nulos"); ir("#/"); ok("sem leitura vira 'não disponível'", "não disponível" in texto() and pg.locator("[data-estado=desconhecido]").count() > 0); cabe("nulos")
     cenario("ruim"); botao("Verificar tudo").click(); terminar("#/", 30); ir("#/geral"); ok("crítico aparece primeiro", "critico" in pg.locator(".linhas .estado").first.get_attribute("class")); ir("#/"); ok("cartão crítico destacado", pg.locator("[data-estado=critico]").count() >= 1); cabe("ruim"); solucoes_previa(d)

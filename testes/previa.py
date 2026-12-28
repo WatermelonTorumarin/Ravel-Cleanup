@@ -394,7 +394,7 @@ class H(BaseHTTPRequestHandler):
             b = f.read_bytes(); self.cab(200, TIPOS.get(f.suffix, "application/octet-stream"), len(b)); return self.wfile.write(b)
         if modo == "sessao": return self.js({"erro": "Sessão inválida. Abra o Ravel-Cleanup de novo."}, 401)
         p = p[4:]
-        if p == "/status": return self.js({"versao": "0.5.1", "maquina": MAQUINA, "administrador": modo != "nulos", "arquitetura": "x64", "driver": "nao-iniciado", "temperaturaDisponivel": modo != "nulos", "pastaLogs": r"E:\Ravel-Cleanup\logs\TI-EXEMPLO", "ocupado": any(t["fim"] is None for t in tarefas.values()), "tarefaId": next((t["id"] for t in tarefas.values() if t["fim"] is None), None), "tarefaTipo": next((t["tipo"] for t in tarefas.values() if t["fim"] is None), None), "gravandoSensores": gravacao})
+        if p == "/status": return self.js({"versao": "0.5.2", "maquina": MAQUINA, "administrador": modo != "nulos", "arquitetura": "x64", "driver": "nao-iniciado", "temperaturaDisponivel": modo != "nulos", "pastaLogs": r"E:\Ravel-Cleanup\logs\TI-EXEMPLO", "ocupado": any(t["fim"] is None for t in tarefas.values()), "tarefaId": next((t["id"] for t in tarefas.values() if t["fim"] is None), None), "tarefaTipo": next((t["tipo"] for t in tarefas.values() if t["fim"] is None), None), "gravandoSensores": gravacao})
         if p == "/testes": return self.js(pecas())
         if p == "/componentes": return self.js([{"id": a, "nome": b, "limiteSegundos": c} for a, b, c in COMPONENTES])
         if p == "/reparos": return self.js(REPAROS)

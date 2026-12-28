@@ -106,7 +106,7 @@ function final(titulo, texto, acao) {
 }
 
 /* ---------- Telas ---------- */
-const tela = (titulo, acoes, ...corpo) => el('section', { class: 'tela' }, el('div', { class: 'topo' }, el('a', { href: '#/', class: 'botao texto' }, icone('voltar'), 'Início'), el('h1', null, titulo), acoes && el('div', { class: 'acoes' }, acoes)), corpo);
+const tela = (titulo, acoes, ...corpo) => el('section', { class: 'tela' }, el('div', { class: 'topo' }, el('h1', null, titulo), acoes && el('div', { class: 'acoes' }, acoes)), corpo);
 const botao = (texto, f, classe) => el('button', { type: 'button', class: classe, onclick: f }, texto);
 /** Copia e confirma no próprio botão. */
 function botaoCopiar(montar) {
@@ -239,6 +239,12 @@ function andar() {
   pilha.push({ h }); if (pilha.length > 40) pilha.shift();
   return { sentido: h === '#/' ? -1 : 1, y: 0 };
 }
+/** Tela de onde se veio; sem caminho (janela recarregada), o início. Uma tarefa que já acabou não é tela para voltar. */
+function anterior() {
+  let i = pilha.length - 2;
+  while (i >= 0 && pilha[i].h === '#/tarefa' && !T.ativa()) i--;
+  return i < 0 ? '#/' : pilha[i].h;
+}
 /** Troca de tela curta, na direção do movimento. Sem animação quando veio do teclado. */
 function animar(t, sentido) {
   if (!sentido || peloTeclado || !jaAbriu) return;
@@ -262,6 +268,7 @@ async function desenhar(manterMensagem) {
   c.replaceChildren(t); c.scrollTop = y; animar(t, sentido);
   const h = t.querySelector('h1'); document.title = rota ? `${h.textContent} – Ravel-Cleanup` : 'Ravel-Cleanup';
   if (jaAbriu) { h.tabIndex = -1; h.style.outline = 'none'; h.focus({ preventScroll: true }); } jaAbriu = true;
+  $('voltar').href = anterior(); $('inicio').hidden = anterior() === '#/';
   pintarFaixa();
 }
 let jaAbriu = false;
@@ -278,6 +285,11 @@ function pintarFaixa() {
 
 /* ---------- Ligações ---------- */
 $('encerrar').addEventListener('click', encerrar);
+$('voltar').addEventListener('click', e => {
+  e.preventDefault();
+  const h = anterior(); while (pilha.length > 1 && pilha.at(-2).h !== h) pilha.splice(-2, 1);
+  ir(h);
+});
 $('conteudo').addEventListener('click', e => {
   const b = e.target.closest('button[data-componente],button[data-reparo],button[data-sem-ponto],button[data-com-backup]'); if (!b) return;
   const { componente: c, reparo: r, semPonto, comBackup } = b.dataset, antes = sessao.reparo?.pedido?.corpo;

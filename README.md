@@ -1,6 +1,6 @@
 # Ravel-Cleanup
 
-Versão 0.5.1. Diagnóstico portátil para o TI: reúne funções do CPU-Z, Core Temp e CrystalDiskInfo, lê os logs do Windows e aplica reparos.
+Versão 0.5.2. Diagnóstico portátil para o TI: reúne funções do CPU-Z, Core Temp e CrystalDiskInfo, lê os logs do Windows e aplica reparos.
 
 ## Usar
 Passo a passo com prints: `Ravel-Manual.pdf`.

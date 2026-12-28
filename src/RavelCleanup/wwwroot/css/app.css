@@ -30,6 +30,9 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 
 /* Moldura */
 header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:138px}
+/* O canto esquerdo do degradê é claro: aqui o fundo do botão é cheio, para o texto branco ter contraste. */
+#volta{grid-column:1;display:flex;align-items:center;gap:8px} #volta .botao{padding-inline:16px;background:#0c4123} #volta #voltar{padding-left:12px}
+body[data-tela=inicio] #volta,#volta [hidden]{display:none}
 header .logo{grid-column:2;display:block;border-radius:8px}
 header .logo img{display:block;height:104px;width:auto}
 header #encerrar{grid-column:3;justify-self:end}
@@ -51,6 +54,7 @@ button:disabled{opacity:.5;cursor:default;transform:none}
   button:hover:not(:disabled),.botao:hover{background:var(--verde-botao-alto);border-color:#d3f7c9}
   .discreto:hover:not(:disabled){background:rgb(3 28 14/.9);border-color:#fff}
   .destaque:hover:not(:disabled){background:#d8ff57;border-color:#fff}
+  #volta .botao:hover{background:#062a16}
   .texto:hover:not(:disabled){background:rgb(190 240 195/.14);border-color:transparent}
 }
 .acoes{max-width:100%;min-width:0;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
@@ -104,7 +108,6 @@ svg.i .f{stroke-width:2.2} svg.i .m{stroke-width:2.3}
 .tela p{overflow-wrap:anywhere}
 .topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}
 .topo h1{flex:1 1 260px}
-.topo .texto{margin-left:-12px}
 .resumo{font-size:18px;margin-top:8px;max-width:72ch}
 .medidores{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px 24px;margin:20px 0 0;padding:16px 0;border-block:1px solid var(--linha)}
 .medidores dt{font-size:14px;color:var(--texto-2)}
@@ -311,8 +314,8 @@ dialog .acoes{padding:20px 28px 24px;justify-content:flex-end}
 }
 @media(max-width:620px){
   body{padding:0 12px}
-  header{height:92px;grid-template-columns:1fr auto} header .logo{grid-column:1} header .logo img{height:auto;width:min(200px,52vw)} header #encerrar{grid-column:2;padding-inline:14px}
-  body:not([data-tela=inicio]) header{height:76px} body:not([data-tela=inicio]) header .logo img{height:auto;width:min(170px,46vw)}
+  header{height:92px;grid-template-columns:1fr auto} body:not([data-tela=inicio]) header{grid-template-columns:auto 1fr auto;gap:8px} body:not([data-tela=inicio]) header .logo{grid-column:2;justify-self:center} body:not([data-tela=inicio]) header #encerrar{grid-column:3} #volta #inicio{display:none} header .logo{grid-column:1} header .logo img{height:auto;width:min(200px,52vw)} header #encerrar{grid-column:2;padding-inline:14px}
+  body:not([data-tela=inicio]) header{height:76px} body:not([data-tela=inicio]) header .logo img{height:auto;width:min(150px,28vw)}
   main{border-radius:20px} #conteudo{padding:20px 16px 24px} #faixa>div{padding:8px 16px}
   h1{font-size:23px} .inicio{justify-content:flex-start}
   .principais{grid-template-columns:minmax(0,1fr)}
