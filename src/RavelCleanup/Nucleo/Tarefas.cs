@@ -10,7 +10,7 @@ public sealed class Tarefa : IProgresso
     readonly List<string> _linhas = new();
     readonly Dictionary<string, (double Pct, Estado? Estado)> _passos = new();
     TaskCompletionSource _mudou = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    double _pct; string _etapa = "Iniciando"; long _versao;
+    object? _itens; double _pct; string _etapa = "Iniciando"; long _versao;
 
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public required string Tipo { get; init; }
@@ -27,6 +27,8 @@ public sealed class Tarefa : IProgresso
     public void Passo(string id, double percentual, Estado? estado = null) => Mudar(() =>
     { var a = _passos.GetValueOrDefault(id); _passos[id] = (Math.Max(percentual, a.Pct), estado ?? a.Estado); }); // leitura abandonada por tempo não apaga o estado final
     public void Detalhe(string linha) => Mudar(() => { _linhas.Add(linha); if (_linhas.Count > 200) _linhas.RemoveAt(0); });
+    /// <summary>Andamento próprio do solucionador: um item por problema, já copiado por quem publica.</summary>
+    public void Publicar(object itens) => Mudar(() => _itens = itens);
     public void Finalizar(EstadoTarefa e, object? r = null, string? erro = null) => Mudar(() =>
     { Situacao = e; Resultado = r; Erro = erro; Fim = DateTimeOffset.Now; if (e == EstadoTarefa.Concluida) { _pct = 100; _etapa = "Concluído"; } });
 
@@ -43,7 +45,7 @@ public sealed class Tarefa : IProgresso
             {
                 id = Id, tipo = Tipo, estado = Situacao, percentual = Math.Round(_pct, 1), etapa = _etapa,
                 decorridoSegundos = Math.Round(((Fim ?? DateTimeOffset.Now) - Inicio).TotalSeconds, 1),
-                ultimasLinhas = _linhas.TakeLast(5).ToArray(), passos = _passos.Select(p => new { id = p.Key, percentual = Math.Round(p.Value.Pct), estado = p.Value.Estado }).ToArray(), erro = Erro,
+                ultimasLinhas = _linhas.TakeLast(5).ToArray(), passos = _passos.Select(p => new { id = p.Key, percentual = Math.Round(p.Value.Pct), estado = p.Value.Estado }).ToArray(), itens = _itens, erro = Erro,
                 resultado = comResultado ? Resultado : null
             }, _versao, _mudou.Task, Fim != null);
     }

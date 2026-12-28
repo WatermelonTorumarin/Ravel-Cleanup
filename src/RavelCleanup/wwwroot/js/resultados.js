@@ -1,8 +1,10 @@
 // Desenho dos resultados: componente, diagnóstico geral, "fazer uma geral", reparos e dados completos.
+import * as P from './solucionador.js';
+import { resultado as testados } from './testes.js';
 import { el, estado, aviso, rotulo, valor, vazio, num, dataHora, NULO, ESTADOS } from './base.js';
 
 export const nomes = {}, catalogo = {};
-export const nomeDe = c => nomes[c] || { 'teste-processador': 'Teste do processador', 'teste-memoria': 'Teste da memória' }[c] || rotulo(c);
+export const nomeDe = c => nomes[c] || { 'teste-processador': 'Teste do processador', 'teste-memoria': 'Teste da memória', 'teste-armazenamento': 'Teste dos discos', 'teste-video': 'Teste do vídeo', 'teste-placa-mae': 'Teste da placa-mãe', 'teste-bateria': 'Teste da bateria' }[c] || rotulo(c);
 
 const simples = v => v === null || typeof v !== 'object';
 const celula = (v, k) => el('td', { class: [typeof v === 'number' && 'n', vazio(v) && 'nulo', /^\d{4}-\d\d-\d\d/.test(v) && 'data'].filter(Boolean).join(' ') || null }, valor(v, k));
@@ -54,11 +56,11 @@ export const semBateria = r => r.componente === 'bateria' && r.destaques?.presen
 const ORDEM = { critico: 0, atencao: 1, desconhecido: 2, ok: 3 };
 /** Achado "ok" é só informação: vai sem selo de estado. */
 function linhaAchado(a, comNome) {
-  const r = catalogo[a.reparoId], inicio = /^inicializacao-(des|re)ativar$/.test(a.reparoId || '');
+  const r = catalogo[a.reparoId], resolver = a.gravidade !== 'ok' && P.tem(a.chave), inicio = /^inicializacao-(des|re)ativar$/.test(a.reparoId || '');
   return el('li', null, el('div', null,
     a.gravidade === 'ok' ? el('h3', null, a.titulo) : el('h3', null, estado(a.gravidade, comNome ? el('span', null, a.titulo, el('span', { class: 'onde' }, ` (${nomeDe(a.componente).replace(/ \(.*/, '')})`)) : a.titulo)),
     el('div', { class: a.gravidade !== 'ok' && 'recuo' }, el('p', null, a.detalhe), a.recomendacao && el('p', { class: 'fraco' }, 'O que fazer: ' + a.recomendacao))),
-    r && el('div', { class: 'acoes' }, inicio ? el('a', { class: 'botao discreto', href: '#/inicializacao' }, 'Escolher programas') : el('button', { type: 'button', class: 'discreto', 'data-reparo': r.id }, r.titulo + '…')));
+    resolver ? el('div', { class: 'acoes' }, el('a', { class: 'botao discreto', href: '#/solucionador/' + encodeURIComponent(a.chave), 'aria-label': 'Resolver: ' + a.titulo }, 'Resolver')) : r && el('div', { class: 'acoes' }, inicio ? el('a', { class: 'botao discreto', href: '#/inicializacao' }, 'Escolher programas') : el('button', { type: 'button', class: 'discreto', 'data-reparo': r.id }, r.titulo + '…')));
 }
 export function achados(lista, comNome) {
   const l = [...(lista || [])].sort((a, b) => ORDEM[a.gravidade] - ORDEM[b.gravidade]), agir = l.filter(a => a.gravidade !== 'ok'), info = l.filter(a => a.gravidade === 'ok');
@@ -112,7 +114,7 @@ export function geral(g, salvo) {
 
 /** Lista do que cada reparo fez. */
 export function reparos(o, pedido) {
-  const falta = (o.reparos || []).filter(r => r.faltouPontoRestauracao);
+  const falta = (o.reparos || []).filter(r => r.faltouPontoRestauracao), risco = (o.reparos || []).filter(r => r.faltouBackup);
   return [
     o.simulacao && aviso('Simulação: nada foi alterado no computador.', true),
     o.cancelado && aviso('Cancelado no meio. A lista abaixo mostra só o que chegou a rodar; o restante não foi feito.'),
@@ -122,21 +124,28 @@ export function reparos(o, pedido) {
       el('h3', null, estado(r.sucesso ? (o.simulacao ? 'desconhecido' : 'ok') : /^(Cancelado\.$|Não executado)/.test(r.mensagem) ? 'atencao' : 'critico', `${r.titulo || catalogo[r.id]?.titulo || r.id}: ${r.sucesso ? (o.simulacao ? 'simulado' : 'feito') : r.mensagem === 'Cancelado.' ? 'cancelado' : /^Não executado/.test(r.mensagem) ? 'não executado' : 'falhou'}`)),
       el('div', { class: 'recuo' }, el('p', { class: 'fraco' }, r.mensagem), !vazio(r.dados) && dobra('Detalhes', () => r.dados.saida ? el('pre', null, r.dados.saida) : qualquer(r.dados))))))),
     falta.length && pedido && el('div', { class: 'acoes fim' }, el('button', { type: 'button', 'data-sem-ponto': falta.map(r => r.id).join(' ') }, 'Executar sem ponto de restauração…')),
+    risco.length && pedido && el('div', { class: 'acoes fim' }, el('button', { type: 'button', 'data-com-backup': risco.map(r => r.id).join(' ') }, `O backup do disco ${risco[0].faltouBackup} está feito, executar…`)),
   ].filter(Boolean);
 }
-export function solucao(s) {
+export function solucao(s, salvo) {
   const a = s.reparosAutomaticos || {}, sug = s.sugestoesParaConfirmar || [], manual = s.exigemAcaoManual || [];
   const escolhiveis = sug.filter(x => !/^inicializacao-(des|re)ativar$/.test(x.id)), inicio = sug.filter(x => !escolhiveis.includes(x));
   return [
     el('div', null, estado(s.diagnostico?.estado), el('p', { class: 'resumo' }, s.diagnostico?.resumo)),
     el('h2', null, a.simulacao ? 'O que seria corrigido' : 'Correções automáticas'), reparos(a),
-    sug.length > 0 && [el('h2', null, 'Precisa da sua confirmação'), el('form', { id: 'sugestoes' },
+    salvo && sug.length > 0 && [el('h2', null, 'Precisa da sua confirmação'), el('form', { id: 'sugestoes' },
       escolhiveis.map(x => el('label', { class: 'escolha' }, el('input', { type: 'checkbox', name: 'reparo', value: x.id }), el('span', { class: 'corpo' }, el('h3', null, x.titulo), el('p', null, x.descricao), el('p', { class: 'fraco' }, `Motivo: ${(x.motivos || []).join('; ')}. Impacto: ${x.impacto}. Duração: ${x.duracao}.`)))),
       escolhiveis.length > 0 && el('div', { class: 'acoes fim' }, el('button', { type: 'submit' }, 'Executar os marcados…'))),
       inicio.map(x => el('ul', { class: 'linhas' }, el('li', null, el('div', null, el('h3', null, x.titulo), el('p', { class: 'fraco' }, `Motivo: ${(x.motivos || []).join('; ')}. Impacto: ${x.impacto}.`)), el('div', { class: 'acoes' }, el('a', { class: 'botao discreto', href: '#/inicializacao' }, 'Escolher programas')))))],
-    manual.length > 0 && [el('h2', null, 'Só dá para resolver manualmente'), el('ul', { class: 'linhas' }, manual.map(x => linhaAchado(x, true)))],
+    salvo && manual.length > 0 && [el('h2', null, 'Só dá para resolver manualmente'), el('ul', { class: 'linhas' }, manual.map(x => linhaAchado(x, true)))],
+    !salvo && P.abertos().length > 0 && [el('h2', null, P.abertos().length === 1 ? 'Falta resolver 1 problema' : `Faltam resolver ${P.abertos().length} problemas`), el('p', { class: 'acoes fim' }, el('a', { class: 'botao destaque', href: '#/solucionador' }, 'Solucionador de problemas'))],
   ].flat(2).filter(Boolean);
 }
+
+/** Relatório do solucionador: o que foi tentado em cada problema. */
+const FIM = { resolvido: ['ok', 'resolvido'], feito: ['desconhecido', 'feito, confirmar depois'], falhou: ['atencao', 'não resolvido'] };
+const tentativas = o => [o.simulacao && aviso('Simulação: nada foi alterado no computador.', true), o.cancelado && aviso('Cancelado no meio.'), o.pontoDeRestauracao && el('p', { class: 'fraco' }, 'Ponto de restauração: ' + o.pontoDeRestauracao),
+  el('ul', { class: 'linhas' }, o.problemas.map(p => { const [e, t] = FIM[p.estado] || ['desconhecido', o.simulacao ? 'simulado' : 'sem mudança']; return el('li', null, el('div', null, el('h3', null, estado(e, `${p.titulo}: ${t}`)), el('div', { class: 'recuo' }, (p.passos || []).map(s => el('p', { class: 'fraco' }, s.texto + (s.mensagem ? ': ' + s.mensagem : '.')))))); }))].filter(Boolean);
 
 /** Texto simples para colar num chamado. */
 export function texto(g, maquina, quando, reparados) {
@@ -149,7 +158,7 @@ export function texto(g, maquina, quando, reparados) {
 /** Relatório salvo, já em JSON. */
 export function relatorio(j) {
   const r = j.resultado, cab = el('p', { class: 'fraco' }, `${j.maquina}, ${dataHora(j.quando)}`);
-  const t = el('div', null, [cab, r?.diagnostico ? solucao(r) : r?.componentes ? geral(r, true) : r?.reparos ? reparos(r) : r?.componente ? componente(r) : qualquer(r)].flat());
+  const t = el('div', null, [cab, r?.diagnostico ? solucao(r, true) : r?.problemas ? tentativas(r) : r?.pontos ? testados(r, true) : r?.componentes ? geral(r, true) : r?.reparos ? reparos(r) : r?.componente ? componente(r) : qualquer(r)].flat());
   // Registro do que foi visto naquele dia: sem botões que agiriam no computador de hoje.
   const limpar = () => t.querySelectorAll('[data-reparo],[data-sem-ponto],a.botao').forEach(b => (b.closest('.acoes') || b).remove());
   limpar(); t.addEventListener('toggle', () => setTimeout(limpar), true);

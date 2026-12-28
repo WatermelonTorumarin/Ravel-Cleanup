@@ -67,7 +67,7 @@ public static class Eventos
             var total = grupos.Where(x => x.Titulo == g.Titulo).Sum(x => x.Quantidade);
             if (total < regra.Min || r.Achados.Any(a => a.Titulo.StartsWith(g.Titulo + " ("))) continue;
             var grav = g.Gravidade == Estado.Atencao && regra.Ids.Contains(41) && total >= 4 ? Estado.Critico : g.Gravidade;
-            r.Achar("evt-" + g.Categoria, grav, $"{g.Titulo} ({total}x em {dias} dias)", $"Último em {grupos.Where(x => x.Titulo == g.Titulo).Max(x => x.Ultimo):dd/MM/yyyy HH:mm}. {g.Exemplo}", g.Recomendacao, g.ReparoId);
+            r.Achar("evt-" + g.Categoria, grav, $"{g.Titulo} ({total}x em {dias} dias)", $"Último em {grupos.Where(x => x.Titulo == g.Titulo).Max(x => x.Ultimo):dd/MM/yyyy HH:mm}. {g.Exemplo}", g.Recomendacao, g.ReparoId, regra.Ids.Contains(55) || regra.Ids.Contains(7) ? string.Join(" ", grupos.Where(x => x.Titulo == g.Titulo && x.Origem == g.Origem).SelectMany(x => Unidades(x)?.Split(' ') ?? []).Distinct().Order()) is { Length: > 0 } un ? un : null : null, grupos.Where(x => x.Titulo == g.Titulo).Max(x => x.Ultimo));
         }
     }
 
@@ -80,14 +80,22 @@ public static class Eventos
             {
                 ct.ThrowIfCancellationRequested(); lidos++;
                 // Para programas, agrupa pelo executável; o restante, pelo código.
-                bool ntfs = g.Ids.Contains(55); string? txt = ntfs ? Texto(e) : null;
-                // Corrupção do NTFS: separa por volume, porque o reparo só age no disco do Windows.
-                var alvo = ntfs ? Volume(txt!) : g.Log == App && e.Properties.Count > 0 ? Convert.ToString(e.Properties[0].Value) ?? "" : ""; var ch = e.Id + "|" + alvo;
+                bool ntfs = g.Ids.Contains(55), bloco = g.Ids.Contains(7); string? txt = ntfs || bloco ? Texto(e) : null;
+                // Corrupção do NTFS separa por volume, porque o reparo só age no disco do Windows; bloco defeituoso, por disco, para nenhum ficar sem a trava.
+                var alvo = ntfs ? Volume(txt!) : bloco ? Disco(txt!) : g.Log == App && e.Properties.Count > 0 ? Convert.ToString(e.Properties[0].Value) ?? "" : ""; var ch = e.Id + "|" + alvo;
                 if (acc.TryGetValue(ch, out var a)) acc[ch] = (a.Id, a.N + 1, e.TimeCreated, a.Ult, a.Ex);
                 else acc[ch] = (e.Id, 1, e.TimeCreated, e.TimeCreated, txt ?? Texto(e));
             }
-        return acc.Values.Select(a => { var vol = g.Ids.Contains(55) ? Volume(a.Ex) : ""; return new GrupoEvento(g.Comp + "-" + a.Id + vol.TrimEnd(':'), g.Comp, g.Grav, g.Titulo + (vol == "" ? "" : " no volume " + vol), log, g.Origem, a.Id, a.N, a.Pri, a.Ult, a.Ex, g.Rec, g.Ids.Contains(55) && vol != Ambiente.DiscoSistema[..2] ? null : g.Reparo); }).ToList();
+        return acc.Values.Select(a => { var vol = g.Ids.Contains(55) ? Volume(a.Ex) : ""; return new GrupoEvento(g.Comp + "-" + a.Id + vol.TrimEnd(':') + (g.Ids.Contains(7) && Disco(a.Ex) is { Length: > 0 } nd ? "-" + nd : ""), g.Comp, g.Grav, g.Titulo + (vol == "" ? "" : " no volume " + vol), log, g.Origem, a.Id, a.N, a.Pri, a.Ult, a.Ex, g.Rec, g.Ids.Contains(55) && vol != Ambiente.DiscoSistema[..2] ? null : g.Reparo); }).ToList();
     }
+    /// <summary>NTFS cita o volume; o driver de disco cita \Device\Harddisk1, que vira as letras daquele disco.</summary>
+    internal static Func<string, DateTime?, string> LetrasDoDisco = Armazenamento.LetrasEm;
+    static string? Unidades(GrupoEvento g)
+    {
+        if (Volume(g.Exemplo) is { Length: > 0 } v) return v;
+        return Disco(g.Exemplo) is { Length: > 0 } n && LetrasDoDisco(n, g.Ultimo) is { Length: > 0 } l ? l : null;
+    }
+    static string Disco(string t) => System.Text.RegularExpressions.Regex.Match(t, @"Harddisk(\d+)").Groups[1].Value;
     static string Volume(string t) => System.Text.RegularExpressions.Regex.Match(t, @"\b[A-Za-z]:(?!\w)").Value.ToUpperInvariant();
     static string Texto(EventRecord e)
     {

@@ -3,6 +3,8 @@ import { $, el, icone, estado, aviso, api, perguntar, quandoPerder, dataHora, nu
 import * as T from './tarefa.js';
 import * as R from './resultados.js';
 import * as S from './sensores.js';
+import * as P from './solucionador.js';
+import * as B from './testes.js';
 
 const sessao = { status: null, componentes: [], resultados: {}, geral: null, solucao: null, teste: null, reparo: null, dias: 7, fora: false, mensagem: null };
 const ir = h => { if (location.hash === h) desenhar(); else location.hash = h; };
@@ -15,11 +17,12 @@ async function rodar(pedido) {
   sessao.mensagem = null;
   if (T.ativa()) return avisar('Já existe uma tarefa em andamento. Espere terminar ou cancele antes de começar outra.');
   iniciando = true;
-  try { await T.iniciar(pedido); ir('#/tarefa'); } catch (e) { if (!sessao.fora) avisar(e.message); } finally { iniciando = false; }
+  try { await T.iniciar(pedido); if (pedido.fica) pintarFaixa(); else ir('#/tarefa'); } catch (e) { if (!sessao.fora) avisar(e.message); } finally { iniciando = false; }
 }
 const avisar = t => { sessao.mensagem = t; pintarFaixa(); };
 const verificar = (id, destino) => rodar({ nome: `Verificando ${id === 'logs' ? 'os logs do Windows' : R.nomeDe(id)}`, caminho: `/diagnosticos/${id}${id === 'logs' ? '?dias=' + sessao.dias : ''}`, destino: destino || '#/componente/' + id });
-const verificarTudo = () => rodar({ nome: 'Verificando o computador', caminho: '/diagnosticos/geral', destino: '#/geral' });
+const verificarTudo = () => rodar({ nome: 'Verificando o computador', caminho: '/diagnosticos/geral', destino: '#/' });
+P.configurar(rodar, t => { if (!sessao.fora) avisar(t); }, h => { if (naSolucao() && location.hash !== h) { history.replaceState(null, '', h); const topo = pilha.at(-1); if (topo) topo.h = h; } });
 const executar = (ids, simular, extra = {}) => rodar({
   nome: simular ? 'Simulando reparos' : ids.length === 1 ? R.catalogo[ids[0]].titulo : 'Executando reparos', caminho: '/reparos/executar', destino: '#/reparo', ids,
   corpo: { ids, confirmados: simular ? [] : ids, simular, aceitarSemPontoRestauracao: false, ...extra },
@@ -27,19 +30,21 @@ const executar = (ids, simular, extra = {}) => rodar({
 
 T.configurar({
   perdeu: perder,
-  fim(f, pedido) {
+  async fim(f, pedido) {
     const r = f.resultado, tipo = f.tipo || '', soltar = () => { if (T.atual.id === f.id) T.atual.id = null; };
     if (f.estado === 'concluida') {
       if (tipo === 'diagnostico-geral') guardarGeral(r);
       else if (tipo === 'solucionador') { sessao.solucao = r; sessao.solucaoQuando = new Date(); guardarGeral(r.diagnostico); }
       else if (tipo.startsWith('diagnostico-')) sessao.resultados[r.resultado.componente] = { r: r.resultado, quando: new Date() };
-      else if (tipo.startsWith('teste-')) sessao.teste = r.resultado;
+      else if (tipo === 'testes') sessao.teste = { r, quando: new Date() };
       else if (tipo === 'reparo') { sessao.reparo = { r, pedido }; refletirInicializacao(r, pedido); }
       sessao.mensagem = null;
+      if (tipo !== 'reparo') try { await P.carregar(); } catch { /* a perda de conexão já é tratada em api() */ }
+      if (tipo === 'solucao') { P.terminou(f, pedido); if (naSolucao()) { soltar(); return desenhar(true); } }
       if (location.hash === '#/tarefa') { soltar(); trocar(pedido?.destino || '#/'); desenhar(true); return; }
       sessao.pronto = pedido; soltar();
     }
-    if (location.hash === '#/tarefa') desenhar(true); else pintarFaixa();
+    if (location.hash === '#/tarefa' || tipo === 'solucao' && naSolucao()) desenhar(true); else pintarFaixa();
   },
 });
 function guardarGeral(g) { sessao.geral = { r: g, quando: new Date() }; for (const c of g.componentes || []) sessao.resultados[c.componente] = { r: c, quando: new Date() }; }
@@ -49,12 +54,18 @@ function refletirInicializacao(r, pedido) {
   for (const f of r.reparos) if (f.sucesso && ehInicio(f.id)) for (const i of l) if (itens.includes(i.id)) i.ativo = f.id === 'inicializacao-reativar';
 }
 
+const naSolucao = () => /^#\/solucionador(\/|$)/.test(location.hash);
+
 /* ---------- Confirmações ---------- */
 /** Mostra descrição e impacto de cada reparo antes de rodar. */
 async function confirmarReparos(ids, extra, detalhe) {
+  if (ids.length === 1 && R.catalogo[ids[0]].escolha && !extra?.parametros) {
+    try { const v = await P.escolher(R.catalogo[ids[0]]); if (v) executar(ids, v.simular, { ...extra, parametros: { itens: v.itens } }); } catch (e) { if (!sessao.fora) avisar(e.message); }
+    return;
+  }
   const rs = ids.map(i => R.catalogo[i]), avancado = rs.some(r => r.nivel === 'avancado');
   const v = await perguntar(rs.length === 1 ? rs[0].titulo + '?' : `Executar ${rs.length} reparos?`, [
-    el('ul', null, rs.map(r => el('li', null, rs.length > 1 && el('h3', null, r.titulo), el('p', null, r.descricao.replace(' Parâmetro: itens.', '')), el('p', { class: 'fraco' }, `Impacto: ${r.impacto}. Duração: ${r.duracao}.`)))),
+    el('ul', null, rs.map(r => el('li', null, rs.length > 1 && el('h3', null, r.titulo), el('p', null, r.descricao), el('p', { class: 'fraco' }, `Impacto: ${r.impacto}. Duração: ${r.duracao}.`)))),
     detalhe,
     extra?.aceitarSemPontoRestauracao ? aviso('Sem ponto de restauração, não há como desfazer pelo Windows se algo der errado.') : avancado && aviso('Um ponto de restauração é criado antes. Se o Windows não conseguir criar, o reparo avançado não roda.'),
   ], [{ texto: 'Voltar', classe: 'discreto', foco: true }, { texto: 'Simular', classe: 'discreto', valor: 'simular' }, { texto: 'Executar', valor: 'executar' }]);
@@ -110,19 +121,21 @@ const copiarGeral = (r, quando, reparados) => botaoCopiar(() => R.texto(r, sessa
 const link = (href, texto) => el('a', { class: 'botao texto', href }, texto);
 
 function inicio() {
-  const s = sessao.status, g = sessao.geral;
+  const s = sessao.status, g = sessao.geral, lidos = Object.values(sessao.resultados), n = P.abertos().length, verificado = lidos.length > 0 || P.total() > 0;
+  const nao = lidos.filter(x => !R.semBateria(x.r) && !['ok', 'atencao', 'critico'].includes(x.r.estado)).map(x => R.nomeDe(x.r.componente).replace(/ \(.*/, '').toLowerCase());
+  const onde = g ? `Verificação de ${s.maquina} às ${g.quando.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}.` : lidos.length ? `${lidos.length} de ${sessao.componentes.length} componentes de ${s.maquina} verificados.` : `Computador ${s.maquina}`;
+  const grande = (texto, desenho, f, classe) => el('button', { type: 'button', class: classe, onclick: f }, texto, icone(desenho));
+  const ver = c => grande(g ? 'Verificar de novo' : 'Verificar tudo', 'lupa', verificarTudo, c), faz = () => grande('Fazer uma geral', 'geral', fazerGeral), testar = grande('Testar componentes', 'testar', () => ir('#/testar'));
   return el('section', { class: 'inicio' },
-    el('div', null, el('h1', null, 'O que deseja fazer?'), el('p', { class: 'fraco' }, g ? [`Última verificação de ${s.maquina} às ${g.quando.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}: ${g.r.resumo} `, el('a', { href: sessao.solucao ? '#/solucao' : '#/geral' }, 'Ver resultado')] : `Computador ${s.maquina}`)),
+    el('div', null, el('h1', null, !verificado ? 'O que deseja fazer?' : n ? `${n} ${n === 1 ? 'problema encontrado' : 'problemas encontrados'}` : 'Nenhum problema pendente'), el('p', { class: 'fraco' }, onde, nao.length > 0 && ` Não foi possível verificar: ${nao.join(', ')}.`, g && [' ', el('a', { href: sessao.solucao ? '#/solucao' : '#/geral' }, 'Ver resultado completo')])),
     !s.administrador && aviso('Aberto sem permissão de administrador. Temperaturas e reparos não funcionam; feche e abra de novo aceitando o pedido do Windows.'),
-    el('div', { class: 'principais' },
-      el('div', null, el('button', { type: 'button', class: 'destaque', onclick: fazerGeral }, 'Fazer uma geral', icone('geral')), el('p', { class: 'pequeno fraco' }, 'Verifica e corrige o que é seguro')),
-      el('div', null, el('button', { type: 'button', onclick: verificarTudo }, 'Verificar tudo', icone('lupa')), el('p', { class: 'pequeno fraco' }, 'Só lê, não muda nada'))),
+    el('div', { class: 'principais' }, n ? [grande('Solucionador de problemas', 'ferramenta', () => ir('#/solucionador'), 'destaque'), ver()] : [ver('destaque'), faz()], testar),
     el('ul', { class: 'componentes' + (Object.keys(sessao.resultados).length ? '' : ' vazio'), 'aria-label': 'Componentes' }, sessao.componentes.map(c => {
       const x = sessao.resultados[c.id]?.r;
       return el('li', null, el('button', { type: 'button', 'data-componente': c.id, 'data-estado': x && (R.semBateria(x) ? 'ok' : x.estado) }, el('span', { class: 'nome' }, icone(c.id in { processador: 1, memoria: 1, armazenamento: 1, video: 1, 'placa-mae': 1, bateria: 1, windows: 1, logs: 1 } ? c.id : 'lupa'), c.nome),
         x ? [R.semBateria(x) ? el('span', { class: 'medidas' }, 'Este computador não tem bateria') : estado(x.estado), R.motivo(x) && el('span', { class: 'medidas motivo' }, R.motivo(x)), el('span', { class: 'medidas' }, R.medidas(x))] : el('span', { class: 'medidas' }, 'Não verificado')));
     })),
-    el('nav', { class: 'ferramentas', 'aria-label': 'Ferramentas' }, link('#/testes', 'Testes'), link('#/sensores', 'Sensores ao vivo'), link('#/inicializacao', 'Inicialização'), link('#/reparos', 'Reparos'), link('#/historico', 'Evolução dos discos'), link('#/relatorios', 'Relatórios')));
+    el('nav', { class: 'ferramentas', 'aria-label': 'Ferramentas' }, link('#/sensores', 'Sensores ao vivo'), link('#/reparos', 'Todos os reparos'), link('#/relatorios', 'Relatórios')));
 }
 function escolhaDias() {
   // Mostra o período do resultado na tela, não o último pedido.
@@ -133,32 +146,30 @@ function escolhaDias() {
 function componente(id) {
   const x = sessao.resultados[id];
   if (!R.nomes[id]) return tela('Componente desconhecido');
-  const acoes = [id === 'logs' && escolhaDias(), id === 'processador' || id === 'memoria' ? link('#/testes', 'Testar') : null, botao(x ? 'Verificar de novo' : 'Verificar', () => verificar(id), 'discreto')];
+  const acoes = [id === 'logs' && escolhaDias(), id !== 'windows' && id !== 'logs' && !(x && R.semBateria(x.r)) && link('#/testar/' + id, 'Testar'), botao(x ? 'Verificar de novo' : 'Verificar', () => verificar(id), 'discreto')];
   return tela(R.nomeDe(id), acoes, x ? R.componente(x.r) : el('p', null, 'Ainda não verificado nesta sessão.'));
 }
 const semResultado = (t, texto) => tela(t, null, el('p', null, texto));
-function geral() { return sessao.geral ? tela('Resultado da verificação', [copiarGeral(sessao.geral.r, sessao.geral.quando), botao('Verificar de novo', verificarTudo, 'discreto')], R.geral(sessao.geral.r)) : semResultado('Resultado da verificação', 'Nenhuma verificação completa nesta sessão. Os resultados anteriores estão em Relatórios.'); }
+function geral() { return sessao.geral ? tela('Resultado da verificação', [copiarGeral(sessao.geral.r, sessao.geral.quando), botao('Verificar de novo', verificarTudo, 'discreto'), P.abertos().length > 0 && el('a', { class: 'botao destaque', href: '#/solucionador' }, 'Solucionador de problemas')], R.geral(sessao.geral.r)) : semResultado('Resultado da verificação', 'Nenhuma verificação completa nesta sessão. Os resultados anteriores estão em Relatórios.'); }
 function solucao() {
   if (!sessao.solucao) return semResultado('Resultado da geral', 'Nenhuma geral feita nesta sessão. As anteriores estão em Relatórios.');
   const a = sessao.solucao.reparosAutomaticos || {};
-  const t = tela(a.simulacao ? 'Resultado da simulação' : a.cancelado ? 'Geral cancelada no meio' : 'Resultado da geral', [copiarGeral(sessao.solucao.diagnostico, sessao.solucaoQuando, a), link('#/geral', 'Ver diagnóstico completo')], R.solucao(sessao.solucao));
-  t.querySelector('#sugestoes')?.addEventListener('submit', e => {
-    e.preventDefault(); const ids = [...new FormData(e.target).getAll('reparo')];
-    if (ids.length) confirmarReparos(ids); else avisar('Marque ao menos um reparo.');
-  });
-  return t;
+  return tela(a.simulacao ? 'Resultado da simulação' : a.cancelado ? 'Geral cancelada no meio' : 'Resultado da geral', [copiarGeral(sessao.solucao.diagnostico, sessao.solucaoQuando, a), link('#/geral', 'Ver diagnóstico completo')], R.solucao(sessao.solucao));
+}
+function solucionador(chave) {
+  if (P.total()) return tela('Solucionador de problemas', botao('Verificar de novo', verificarTudo, 'discreto'), P.tela(chave));
+  const lido = Object.keys(sessao.resultados).length > 0;
+  return tela('Solucionador de problemas', null, el('p', null, lido ? 'Nenhum problema na última verificação.' : 'Verifique o computador primeiro. Os problemas encontrados aparecem aqui, com as soluções de cada um.'), el('div', { class: 'acoes fim' }, botao(lido ? 'Verificar de novo' : 'Verificar tudo', verificarTudo)));
 }
 function reparo() {
   const x = sessao.reparo; if (!x) return semResultado('Resultado do reparo', 'Nenhum reparo feito nesta sessão. Os anteriores estão em Relatórios.');
   const ini = x.pedido?.ids?.some(ehInicio), volta = ini ? link('#/inicializacao', 'Voltar para a inicialização') : sessao.solucao ? link('#/solucao', 'Voltar para o resultado da geral') : link('#/reparos', 'Ver todos os reparos');
   return tela(x.r.simulacao ? 'Resultado da simulação' : x.r.cancelado ? 'Reparo cancelado no meio' : 'Resultado do reparo', volta, R.reparos(x.r, x.pedido));
 }
-function testes() {
-  const seg = el('select', null, [[15, '15 segundos'], [25, '25 segundos'], [60, '1 minuto']].map(([v, t]) => el('option', { value: v, selected: v === 25 }, t))), r = sessao.teste;
-  return tela('Testes', null, el('ul', { class: 'linhas' },
-    el('li', null, el('div', null, el('h3', null, 'Processador'), el('p', { class: 'fraco' }, 'Usa todos os núcleos no máximo e confere os cálculos. O computador fica lento e quente durante o teste, que para sozinho perto do limite de temperatura.')), el('div', { class: 'acoes' }, el('label', { class: 'campo' }, 'Duração', seg), botao('Testar processador', () => rodar({ nome: 'Testando o processador', caminho: '/testes/processador?segundos=' + seg.value, destino: '#/testes' })))),
-    el('li', null, el('div', null, el('h3', null, 'Memória'), el('p', { class: 'fraco' }, 'Grava e relê padrões em parte da memória livre. Leva até 1 minuto.')), el('div', { class: 'acoes' }, botao('Testar memória', () => rodar({ nome: 'Testando a memória', caminho: '/testes/memoria', destino: '#/testes' }))))),
-    r && [el('h2', null, 'Último resultado: ' + R.nomeDe(r.componente).toLowerCase()), R.componente(r)]);
+async function testar(so) { return tela('Testar componentes', sessao.teste && link('#/teste', 'Ver último resultado'), await B.escolha(so, rodar, avisar)); }
+function teste() {
+  const x = sessao.teste; if (!x) return semResultado('Resultado do teste', 'Nenhum teste nesta sessão. Os anteriores estão em Relatórios.');
+  return tela('Resultado do teste', [botaoCopiar(() => B.texto(x.r, sessao.status.maquina, dataHora(x.quando))), el('a', { class: 'botao discreto', href: '#/testar' }, 'Testar de novo')], B.resultado(x.r));
 }
 function inicializacao() {
   const l = sessao.resultados.windows?.r.dados?.inicializacao, ler = () => verificar('windows', '#/inicializacao');
@@ -179,10 +190,10 @@ function inicializacao() {
   return tela('Programas da inicialização', botao('Atualizar a lista', ler, 'discreto'), grupo('Abrem com o Windows', l.filter(i => i.ativo), 'inicializacao-desativar', 'Desativar', 'Nenhum programa abre com o Windows.'), grupo('Desativados', l.filter(i => !i.ativo), 'inicializacao-reativar', 'Reativar', 'Nenhum programa desativado.'));
 }
 function reparos() {
-  const G = [['automatico', 'Seguros', 'Rodam sozinhos em Fazer uma geral.'], ['confirmar', 'Com confirmação', 'Demoram, interrompem algo ou mudam uma configuração.'], ['avancado', 'Avançados', 'Mexem com drivers, rede ou disco. Exigem ponto de restauração.']];
-  return tela('Reparos', null, G.map(([n, t, d]) => [el('h2', null, t), el('p', { class: 'fraco' }, d), el('ul', { class: 'linhas' }, Object.values(R.catalogo).filter(r => r.nivel === n).map(r => el('li', null, el('div', null, el('h3', null, r.titulo), el('p', null, r.descricao.replace(' Parâmetro: itens.', '')), el('p', { class: 'fraco pequeno' }, `Impacto: ${r.impacto}. Duração: ${r.duracao}.`)), el('div', { class: 'acoes' }, ehInicio(r.id) ? el('a', { class: 'botao discreto', href: '#/inicializacao' }, 'Escolher programas') : el('button', { type: 'button', class: 'discreto', 'data-reparo': r.id, 'aria-label': 'Executar: ' + r.titulo }, 'Executar…')))))]));
+  const G = [['consulta', 'Consultas', 'Só leem ou abrem algo para você.'], ['automatico', 'Seguros', 'Rodam sozinhos em Fazer uma geral.'], ['confirmar', 'Com confirmação', 'Demoram, interrompem algo ou mudam uma configuração.'], ['avancado', 'Avançados', 'Mexem com drivers, rede ou disco. Exigem ponto de restauração.']];
+  return tela('Todos os reparos', botao('Fazer uma geral', fazerGeral, 'discreto'), G.map(([n, t, d]) => [el('h2', null, t), el('p', { class: 'fraco' }, d), el('ul', { class: 'linhas' }, Object.values(R.catalogo).filter(r => r.nivel === n).map(r => el('li', null, el('div', null, el('h3', null, r.titulo), el('p', null, r.descricao), el('p', { class: 'fraco pequeno' }, `Impacto: ${r.impacto}. Duração: ${r.duracao}.`)), el('div', { class: 'acoes' }, ehInicio(r.id) ? el('a', { class: 'botao discreto', href: '#/inicializacao' }, 'Escolher programas') : el('button', { type: 'button', class: 'discreto', 'data-reparo': r.id, 'aria-label': 'Executar: ' + r.titulo }, 'Executar…')))))]));
 }
-const TIPO_REL = { geral: 'Verificação completa', reparo: 'Reparo', 'reparo-simulado': 'Reparo simulado', sensores: 'Gravação de sensores' };
+const TIPO_REL = { geral: 'Verificação completa', testes: 'Teste de componentes', reparo: 'Reparo', 'reparo-simulado': 'Reparo simulado', solucao: 'Solução de problemas', 'solucao-simulada': 'Solução simulada', sensores: 'Gravação de sensores' };
 async function relatorios() {
   const grupos = new Map();
   for (const f of await api('/relatorios')) { const [, base, ext] = f.nome.match(/^(.*)\.(\w+)$/), g = grupos.get(base) || { base, data: f.data, ext: {} }; g.ext[ext] = f; grupos.set(base, g); }
@@ -204,15 +215,15 @@ async function relatorio(base) {
 }
 function tarefa() {
   const f = T.atual.foto;
-  if (T.ativa()) return T.tela();
+  if (T.ativa()) return B.rodando() ? B.andamento() : T.tela();
   if (!f || !T.atual.fim || f.estado === 'concluida') return semResultado('Tarefa', 'Nenhuma tarefa em andamento.');
   T.atual.vista = true;
-  const p = T.atual.pedido, mexe = p?.corpo ? !p.corpo.simular : p?.caminho.includes('simular=false') || !p?.caminho && ['reparo', 'solucionador'].includes(f.tipo);
+  const p = T.atual.pedido, mexe = p?.caminho === '/testes' ? false : p?.corpo ? !p.corpo.simular : p?.caminho.includes('simular=false') || !p?.caminho && ['reparo', 'solucionador'].includes(f.tipo);
   return el('section', { class: 'tarefa' }, el('h1', null, f.estado === 'cancelada' ? 'Tarefa cancelada' : 'A tarefa parou com erro'), el('p', null, f.estado === 'cancelada' ? 'Parou antes de terminar, sem gerar resultado.' : f.erro),
     mexe && el('p', { class: 'fraco' }, 'Parte dos reparos pode já ter sido feita.'), el('div', { class: 'acoes fim' }, el('a', { class: 'botao discreto', href: '#/' }, 'Voltar ao início'), !mexe && p?.caminho && botao('Tentar de novo', () => rodar(p))));
 }
 
-const ROTAS = { '': inicio, componente, geral, solucao, reparo, testes, inicializacao, reparos, relatorios, relatorio, tarefa, sensores: () => tela('Sensores ao vivo', null, S.telaSensores(pintarFaixa)), historico: async () => tela('Evolução dos discos', null, await S.telaHistorico()) };
+const ROTAS = { '': inicio, solucionador, componente, geral, solucao, reparo, testar, teste, inicializacao, reparos, relatorios, relatorio, tarefa, sensores: () => tela('Sensores ao vivo', null, S.telaSensores(pintarFaixa)), historico: async () => tela('Evolução dos discos', null, await S.telaHistorico()) };
 const decodificar = t => { try { return decodeURIComponent(t); } catch { return ''; } };
 let versao = 0, peloTeclado = false;
 addEventListener('pointerdown', () => { peloTeclado = false; }, true); addEventListener('keydown', () => { peloTeclado = true; }, true);
@@ -254,9 +265,9 @@ async function desenhar(manterMensagem) {
   pintarFaixa();
 }
 let jaAbriu = false;
-const destinoDe = t => t === 'diagnostico-geral' ? '#/geral' : t === 'solucionador' ? '#/solucao' : t === 'reparo' ? '#/reparo' : t.startsWith('teste-') ? '#/testes' : t.startsWith('diagnostico-') ? '#/componente/' + t.slice(12) : '#/';
+const destinoDe = t => t === 'diagnostico-geral' ? '#/geral' : t === 'solucionador' ? '#/solucao' : t === 'solucao' ? '#/solucionador' : t === 'reparo' ? '#/reparo' : t === 'testes' ? '#/teste' : t.startsWith('diagnostico-') ? '#/componente/' + t.slice(12) : '#/';
 function pintarFaixa() {
-  const naTarefa = location.hash === '#/tarefa', f = T.atual.foto, l = [];
+  const naTarefa = location.hash === '#/tarefa' || naSolucao() && P.rodando(), f = T.atual.foto, l = [];
   if (sessao.mensagem) l.push(el('div', null, el('p', null, sessao.mensagem), T.ativa() && !naTarefa && botao('Acompanhar', () => ir('#/tarefa'), 'texto'), botao('Fechar', () => { sessao.mensagem = null; pintarFaixa(); }, 'texto')));
   if (T.ativa() && !naTarefa) l.push(T.faixa(() => ir('#/tarefa')));
   else if (!naTarefa && T.atual.id && T.atual.fim && f.estado !== 'concluida') l.push(el('div', null, el('p', null, `${T.atual.pedido?.nome || 'Tarefa'}: ${f.estado === 'cancelada' ? 'cancelada' : 'parou com erro'}`), botao('Ver', () => ir('#/tarefa'), 'texto'), botao('Fechar', () => { T.atual.id = null; pintarFaixa(); }, 'texto')));
@@ -268,11 +279,14 @@ function pintarFaixa() {
 /* ---------- Ligações ---------- */
 $('encerrar').addEventListener('click', encerrar);
 $('conteudo').addEventListener('click', e => {
-  const b = e.target.closest('button[data-componente],button[data-reparo],button[data-sem-ponto]'); if (!b) return;
-  const { componente: c, reparo: r, semPonto } = b.dataset;
+  const b = e.target.closest('button[data-componente],button[data-reparo],button[data-sem-ponto],button[data-com-backup]'); if (!b) return;
+  const { componente: c, reparo: r, semPonto, comBackup } = b.dataset, antes = sessao.reparo?.pedido?.corpo;
+  // Cada confirmação leva junto as que já foram dadas neste pedido; sem isso, uma trava desfaz a outra.
+  const levar = mais => ({ ...antes?.parametros && { parametros: antes.parametros }, ...antes?.backupFeito && { backupFeito: true }, ...antes?.aceitarSemPontoRestauracao && { aceitarSemPontoRestauracao: true }, ...mais });
   if (c) { if (sessao.resultados[c]) ir('#/componente/' + c); else verificar(c); }
   else if (r) confirmarReparos([r]);
-  else confirmarReparos(semPonto.split(' '), { aceitarSemPontoRestauracao: true });
+  else if (comBackup) confirmarReparos(comBackup.split(' '), levar({ backupFeito: true }));
+  else confirmarReparos(semPonto.split(' '), levar({ aceitarSemPontoRestauracao: true }));
 });
 document.querySelector('.pular').addEventListener('click', e => { e.preventDefault(); $('painel').focus(); });
 addEventListener('hashchange', () => desenhar());
@@ -285,7 +299,8 @@ quandoPerder(perder);
     const [s, cs, rs] = await Promise.all([api('/status'), api('/componentes'), api('/reparos')]);
     sessao.status = s; sessao.componentes = cs; for (const c of cs) R.nomes[c.id] = c.nome; for (const r of rs) R.catalogo[r.id] = r;
     if (s.gravandoSensores) S.continuarGravacao(s.gravandoSensores);
-    if (await T.retomar(s.tarefaId && { id: s.tarefaId, pedido: { nome: 'Tarefa em andamento', caminho: '', destino: destinoDe(s.tarefaTipo || '') } })) history.replaceState(null, '', '#/tarefa');
+    await P.carregar();
+    if (await T.retomar(s.tarefaId && { id: s.tarefaId, pedido: { nome: 'Tarefa em andamento', caminho: '', destino: destinoDe(s.tarefaTipo || '') } })) history.replaceState(null, '', P.rodando() ? '#/solucionador' : '#/tarefa');
     desenhar();
   } catch (e) { if (!sessao.fora) { sessao.fora = true; final('O Ravel-Cleanup não respondeu como esperado', e.message, el('button', { type: 'button', onclick: () => location.reload() }, 'Tentar de novo')); } }
 })();

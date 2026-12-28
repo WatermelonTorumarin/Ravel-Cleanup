@@ -20,6 +20,35 @@ public static class Armazenamento
         return l;
     }
 
+    /// <summary>Letras das partições de um disco físico, como "C: D:".</summary>
+    public static string Letras(string disco)
+    {
+        try { return string.Join(" ", Wmi.Consultar($"SELECT DriveLetter FROM MSFT_Partition WHERE DiskNumber={int.Parse(disco)}", @"root\Microsoft\Windows\Storage").Select(x => x["DriveLetter"] switch { char c => c, { } o => (char)Convert.ToUInt16(o), _ => '\0' }).Where(char.IsAsciiLetter).Distinct().Select(c => c + ":")); }
+        catch (Exception e) when (e is System.Management.ManagementException or FormatException) { return ""; }
+    }
+    /// <summary>Letras do disco que tinha este número naquele momento. Vazio se não der para confirmar que ainda é o mesmo.</summary>
+    public static string LetrasEm(string disco, DateTime? quando)
+    {
+        try
+        {
+            var d = Wmi.Consultar($"SELECT BusType FROM MSFT_Disk WHERE Number={int.Parse(disco)}", @"root\Microsoft\Windows\Storage").FirstOrDefault(); if (d == null) return "";
+            bool externo = d.Num("BusType") is 4 or 7 or 12 or 13; DateTime? data = null;
+            try
+            {
+                if (Wmi.Consultar($"SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index={int.Parse(disco)}").FirstOrDefault()?.Texto("PNPDeviceID") is { } id)
+                {
+                    using var o = new System.Management.ManagementObject($"Win32_PnPEntity.DeviceID='{id.Replace(@"\", @"\\").Replace("'", @"\'")}'"); using var q = o.GetMethodParameters("GetDeviceProperties"); q["devicePropertyKeys"] = new[] { externo ? "DEVPKEY_Device_LastArrivalDate" : "DEVPKEY_Device_FirstInstallDate" };
+                    using var s = o.InvokeMethod("GetDeviceProperties", q, null); if ((s["deviceProperties"] as System.Management.ManagementBaseObject[])?.FirstOrDefault()?["Data"] is string t) data = System.Management.ManagementDateTimeConverter.ToDateTime(t);
+                }
+            }
+            catch (Exception e) when (e is System.Management.ManagementException or System.Runtime.InteropServices.COMException or ArgumentException) { }
+            return MesmoDisco(externo, data, quando) ? Letras(disco) : "";
+        }
+        catch (Exception e) when (e is System.Management.ManagementException or FormatException) { return ""; }
+    }
+    /// <summary>Disco externo muda de número a cada conexão: só vale se já estava ligado no evento. O interno vale, a não ser que tenha sido instalado depois.</summary>
+    internal static bool MesmoDisco(bool externo, DateTime? desde, DateTime? evento) => externo ? desde <= evento : !(desde > evento);
+
     public static Resultado Diagnosticar(IProgresso p, CancellationToken ct)
     {
         var r = new Resultado { Componente = "armazenamento" };
@@ -64,23 +93,24 @@ public static class Armazenamento
                 setoresRealocados = real, setoresPendentes = pend, setoresIncorrigiveis = inc, errosDeMidia = midia, desligamentosInseguros = inseguros, errosCrcCabo = crc,
                 atributos = atr.Select(a => new { id = nvme ? $"{a.ID - 0xDF:X2}" : $"{a.ID:X2}", nome = a.Name, atual = nvme ? (byte?)null : a.CurrentValue, pior = nvme ? (byte?)null : a.WorstValue, limite = nvme ? (byte?)null : a.ThresholdValue, bruto = a.RawValue, brutoHex = $"{a.RawValue:X12}" }).ToList()
             });
+            r.Discos.Add(new(num, modelo, nvme, ssd, usb, s.DiskSizeBytes ?? fis?.Num("Size") ?? 0, letras.ToArray(), vida, saude switch { StorageHealthStatus.Good => "Saudável", StorageHealthStatus.Caution or StorageHealthStatus.Warning => "Alerta", StorageHealthStatus.Bad => "Ruim", _ => "Não informada" }, !ssd && (fis?.Num("MediaType") == 3 || fis?.Num("SpindleSpeed") is > 0 and < 100000)));
             if (temp > (tempMax ?? 0)) tempMax = temp; if (vida is { } vv && vv < (vidaMin ?? 101)) vidaMin = vv;
-            var alvo = $"{modelo} ({string.Join(" ", letras)})"; var pre = $"disco{num}-";
-            if (saude == StorageHealthStatus.Bad) r.Achar(pre + "ruim", Estado.Critico, "Disco com falha", $"{alvo}: o S.M.A.R.T. indica falha.", "Fazer backup agora e trocar o disco. Não rode CHKDSK antes do backup.");
-            else if (saude is StorageHealthStatus.Caution or StorageHealthStatus.Warning) r.Achar(pre + "alerta", Estado.Atencao, "Disco em alerta", $"{alvo}: desgaste ou setores com problema.", "Conferir o backup e planejar a troca.");
-            if (saude != StorageHealthStatus.Bad && ((pend ?? 0) > 0 || (inc ?? 0) > 0)) r.Achar(pre + "setores", Estado.Critico, "Setores ilegíveis no disco", $"{alvo}: {pend ?? 0} pendentes, {inc ?? 0} incorrigíveis.", "Fazer backup e trocar o disco: é causa comum de travamentos.");
-            if (midia > 0) r.Achar(pre + "midia", Estado.Atencao, "Erros de mídia no SSD", $"{alvo}: {midia} erros registrados desde a fabricação.", "Fazer backup e acompanhar: se aumentar, trocar.");
-            if (vida <= 10 && saude == StorageHealthStatus.Good) r.Achar(pre + "vida", Estado.Atencao, "SSD no fim da vida útil", $"{alvo}: {vida:0}% restante.", "Planejar a troca.");
+            var unidades = string.Join(" ", letras); var alvo = $"{modelo} ({unidades})"; var pre = $"disco{num}-";
+            if (saude == StorageHealthStatus.Bad) r.Achar(pre + "ruim", Estado.Critico, "Disco com falha", $"{alvo}: o S.M.A.R.T. indica falha.", "Fazer backup agora e trocar o disco. Não rode CHKDSK antes do backup.", alvo: unidades);
+            else if (saude is StorageHealthStatus.Caution or StorageHealthStatus.Warning) r.Achar(pre + "alerta", Estado.Atencao, "Disco em alerta", $"{alvo}: desgaste ou setores com problema.", "Conferir o backup e planejar a troca.", alvo: unidades);
+            if (saude != StorageHealthStatus.Bad && ((pend ?? 0) > 0 || (inc ?? 0) > 0)) r.Achar(pre + "setores", Estado.Critico, "Setores ilegíveis no disco", $"{alvo}: {pend ?? 0} pendentes, {inc ?? 0} incorrigíveis.", "Fazer backup e trocar o disco: é causa comum de travamentos.", alvo: unidades);
+            if (midia > 0) r.Achar(pre + "midia", Estado.Atencao, "Erros de mídia no SSD", $"{alvo}: {midia} erros registrados desde a fabricação.", "Fazer backup e acompanhar: se aumentar, trocar.", alvo: unidades);
+            if (vida <= 10 && saude == StorageHealthStatus.Good) r.Achar(pre + "vida", Estado.Atencao, "SSD no fim da vida útil", $"{alvo}: {vida:0}% restante.", "Planejar a troca.", alvo: unidades);
             double lim = s.TemperatureWarning is > 40 and var tw ? (double)tw : nvme ? 75 : ssd ? 65 : 55;
-            if (temp >= lim) r.Achar(pre + "quente", Estado.Atencao, "Disco quente", $"{alvo}: {temp:0} °C (aviso em {lim:0} °C).", "Melhorar a ventilação.");
+            if (temp >= lim) r.Achar(pre + "quente", Estado.Atencao, "Disco quente", $"{alvo}: {temp:0} °C (aviso em {lim:0} °C).", "Melhorar a ventilação.", alvo: unidades);
             if (!string.IsNullOrWhiteSpace(s.SerialNumber) && temSmart)
             {
                 var novo = new PontoHistorico(DateTimeOffset.Now, s.SerialNumber!.Trim(), modelo, vida, temp, horas, grav, real, pend, inc, midia, crc);
                 if (antigo.LastOrDefault(a => a.Serie == novo.Serie) is { } ant)
                 {
-                    void Subiu(string n, double? a, double? b) { if (b > a) r.Achar(pre + "piora", Estado.Critico, "Disco piorou desde o último diagnóstico", $"{alvo}: {n} foi de {a} para {b} desde {ant.Quando:dd/MM/yyyy}.", "Fazer backup e trocar o disco."); }
+                    void Subiu(string n, double? a, double? b) { if (b > a) r.Achar(pre + "piora", Estado.Critico, "Disco piorou desde o último diagnóstico", $"{alvo}: {n} foi de {a} para {b} desde {ant.Quando:dd/MM/yyyy}.", "Fazer backup e trocar o disco.", alvo: unidades); }
                     Subiu("setores realocados", ant.Realocados, real); Subiu("setores pendentes", ant.Pendentes, pend); Subiu("erros de mídia", ant.ErrosMidia, midia);
-                    if (crc > ant.ErrosCrc) r.Achar(pre + "cabo", Estado.Atencao, "Erros de cabo SATA aumentando", $"{alvo}: de {ant.ErrosCrc} para {crc} desde {ant.Quando:dd/MM/yyyy}.", "Trocar ou reencaixar o cabo SATA; costuma causar travadas.");
+                    if (crc > ant.ErrosCrc) r.Achar(pre + "cabo", Estado.Atencao, "Erros de cabo SATA aumentando", $"{alvo}: de {ant.ErrosCrc} para {crc} desde {ant.Quando:dd/MM/yyyy}.", "Trocar ou reencaixar o cabo SATA; costuma causar travadas.", alvo: unidades);
                 }
                 pontos.Add(novo);
             }
@@ -89,9 +119,10 @@ public static class Armazenamento
         {
             faltou |= f.Num("BusType") != 7;
             r.Limitacoes.Add($"{f.Texto("FriendlyName")}: detectado só pelo Windows, sem S.M.A.R.T.");
-            var ruim = f.Num("HealthStatus");
+            var ruim = f.Num("HealthStatus"); var nd = f.Texto("DeviceId") ?? "?";
+            r.Discos.Add(new(nd, f.Texto("FriendlyName") ?? "Disco", f.Num("BusType") == 17, f.Num("BusType") == 17 || f.Num("MediaType") == 4, f.Num("BusType") == 7, f.Num("Size") ?? 0, partes.Where(x => x.Texto("DiskNumber") == nd && char.IsAsciiLetter(Letra(x))).Select(x => $"{Letra(x)}:").Distinct().ToArray(), null, ruim switch { 0 => "Saudável", 1 => "Alerta", 2 => "Ruim", _ => "Não informada" }));
             discos.Add(new { numero = f.Num("DeviceId"), modelo = f.Texto("FriendlyName"), serie = f.Texto("SerialNumber"), tamanhoGB = Math.Round((f.Num("Size") ?? 0) / 1e9, 1), saude = ruim switch { 1 => "Alerta", 2 => "Ruim", _ => "Desconhecida" } });
-            if (ruim is 1 or 2) r.Achar($"disco{f.Texto("DeviceId")}-windows", ruim == 2 ? Estado.Critico : Estado.Atencao, "Windows acusa problema no disco", $"{f.Texto("FriendlyName")}.", "Fazer backup e trocar o disco.");
+            if (ruim is 1 or 2) r.Achar($"disco{f.Texto("DeviceId")}-windows", ruim == 2 ? Estado.Critico : Estado.Atencao, "Windows acusa problema no disco", $"{f.Texto("FriendlyName")}.", "Fazer backup e trocar o disco.", alvo: Letras(f.Texto("DeviceId") ?? "?"));
         }
         p.Etapa("Conferindo espaço livre", 85);
         var vols = Wmi.Tentar(r, "Volumes", "SELECT DeviceID,VolumeName,FileSystem,Size,FreeSpace,VolumeDirty FROM Win32_LogicalDisk WHERE DriveType=3").Where(v => v.Num("Size") > 0).ToList();
@@ -99,9 +130,9 @@ public static class Armazenamento
         foreach (var v in vols)
         {
             var letra = v.Texto("DeviceID")!; double livre = v.Num("FreeSpace") ?? 0, pct = 100 * livre / v.Num("Size")!.Value; bool so = Ambiente.DiscoSistema.StartsWith(letra, StringComparison.OrdinalIgnoreCase);
-            if (so && (livre < 5e9 || pct < 5)) r.Achar("espaco-critico", Estado.Critico, $"Disco {letra} quase cheio", $"Restam {livre / 1e9:0.#} GB ({pct:0}%).", "Limpar temporários; isso causa lentidão e falhas de atualização.", "limpar-temporarios");
-            else if (so && pct < 12) r.Achar("espaco-baixo", Estado.Atencao, $"Pouco espaço no disco {letra}", $"Restam {livre / 1e9:0.#} GB ({pct:0}%).", "Limpar temporários e componentes antigos.", "limpar-temporarios");
-            if (v["VolumeDirty"] is true) r.Achar("volume-sujo-" + letra[0], Estado.Atencao, $"Volume {letra} marcado com erros", "O Windows pediu verificação do sistema de arquivos.", so ? "Agendar o reparo do disco." : $"Fazer backup e rodar chkdsk {letra} /f; o reparo automático só age no disco do Windows.", so ? "chkdsk-agendar" : null);
+            if (so && (livre < 5e9 || pct < 5)) r.Achar("espaco-critico", Estado.Critico, $"Disco {letra} quase cheio", $"Restam {livre / 1e9:0.#} GB ({pct:0}%).", "Limpar temporários; isso causa lentidão e falhas de atualização.", "limpar-temporarios", letra);
+            else if (so && pct < 12) r.Achar("espaco-baixo", Estado.Atencao, $"Pouco espaço no disco {letra}", $"Restam {livre / 1e9:0.#} GB ({pct:0}%).", "Limpar temporários e componentes antigos.", "limpar-temporarios", letra);
+            if (v["VolumeDirty"] is true) r.Achar("volume-sujo-" + letra[0], Estado.Atencao, $"Volume {letra} marcado com erros", "O Windows pediu verificação do sistema de arquivos.", so ? "Agendar o reparo do disco." : "Verificar o disco e reparar se houver erros.", so ? "chkdsk-agendar" : null, letra);
         }
         r.Dados["discos"] = discos; r.Destaques["discos"] = discos.Count; r.Destaques["temperaturaMaisAltaC"] = tempMax; r.Destaques["menorVidaRestantePct"] = vidaMin;
         if (pontos.Count > 0) try { File.AppendAllLines(ArqHist, pontos.Select(x => JsonSerializer.Serialize(x))); } catch (IOException e) { r.Limitacoes.Add("Histórico não gravado: " + e.Message); }

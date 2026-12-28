@@ -37,12 +37,12 @@ try:
     ok('formulário de outro site não executa',a.req(E,'POST',cru=b'ids=sfc',ct='application/x-www-form-urlencoded')[0]==415)
     todos=a.req('/api/reparos')[1]
     for r in todos:
-        if r['nivel']!='automatico':
+        if r['nivel'] in('confirmar','avancado'):  # consulta não exige: só lê ou abre algo
             c,b=a.req(E,'POST',{'ids':[r['id']],'simular':False})
             if c!=400:ok('exige confirmação: '+r['id'],False,(c,b))
-    ok('todo reparo não automático exige confirmação',True,f"{sum(r['nivel']!='automatico' for r in todos)} conferidos")
+    ok('todo reparo que muda algo exige confirmação',True,f"{sum(r['nivel'] in('confirmar','avancado') for r in todos)} conferidos")
     ok('confirmar outro id não libera',a.req(E,'POST',{'ids':['sfc'],'confirmados':['dism'],'simular':False})[0]==400)
-    ok('dias inválido = 400',a.req('/api/diagnosticos/logs?dias=abc','POST')[0]==400);ok('segundos inválido = 400',a.req('/api/testes/processador?segundos=x','POST')[0]==400)
+    ok('dias inválido = 400',a.req('/api/diagnosticos/logs?dias=abc','POST')[0]==400);[ok(f'teste: pedido {n} é recusado',400<=a.req('/api/testes','POST',cru=cru)[0]<500) for n,cru in(('vazio',b''),('null',b'null'),('sem lista',b'{}'),('lista vazia',b'{"componentes":[]}'),('peça que não existe',b'{"componentes":["logs"]}'),('item null',b'{"componentes":[null]}'),('tipo errado',b'{"componentes":"video"}'))]
     for d,e in((-5,1),(9999,90),(30,30)):c,f=a.tarefa(f'/api/diagnosticos/logs?dias={d}');ok(f'logs dias={d} usa {e}',f.get('estado')=='concluida' and f['resultado']['resultado']['destaques']['periodoDias']==e,(c,f.get('estado'),f.get('decorridoSegundos')))
     c,f=a.tarefa('/api/diagnosticos/windows');ini=f['resultado']['resultado']['dados'].get('inicializacao') or [];ok('itens de inicialização',len(ini)>0 and len({x['id'] for x in ini})==len(ini),f'{len(ini)} itens, ids únicos')
     r=a.tarefa(E,{'ids':['inicializacao-desativar'],'simular':True})[1]['resultado']['reparos'][0];ok('desativar sem escolher itens falha com aviso',not r['sucesso'],r['mensagem'])
@@ -54,9 +54,18 @@ try:
     i=a.req('/api/diagnosticos/logs','POST')[1]['tarefaId'];ok('status informa a tarefa em andamento',a.req('/api/status')[1]['tarefaId']==i)
     while a.req('/api/status')[1]['ocupado']:time.sleep(.2)
     ok('status sem tarefa',a.req('/api/status')[1]['tarefaId'] is None)
+    S='/api/problemas/resolver';W=[p for p in a.req('/api/problemas')[1] if p['acoes']]
+    for n,cru in(('vazio',b''),('null',b'null'),('itens null',b'{"itens":null}'),('item null',b'{"itens":[null],"simular":true}'),('tipo errado',b'{"itens":"x","simular":true}')):c,b=a.req(S,'POST',cru=cru);ok(f'solucionador: corpo {n} é recusado',400<=c<500,(c,b))
+    ok('solucionador: problema inexistente = 400',a.req(S,'POST',{'itens':[{'chave':'x'}],'simular':True})[0]==400);ok('escolhas de ação inexistente = 404',a.req('/api/escolhas/formatar')[0]==404)
+    if W:
+        k=W[0]['chave'];ok('solucionador: solução que não é do problema = 400',a.req(S,'POST',{'itens':[{'chave':k,'acao':'fila-impressao'}],'simular':True})[0]==400)
+        c,f=a.tarefa(S,{'itens':[{'chave':k,'acao':W[0]['acoes'][0]['id']}],'simular':True});ok('solucionador: simulação deixa o problema aberto',f['estado']=='concluida' and next(p for p in a.req('/api/problemas')[1] if p['chave']==k)['estado']=='aberto',f['resultado']['problemas'][0]['mensagem'])
+    ok('fechar programa protegido é recusado',not a.tarefa(E,{'ids':['programas-fechar'],'simular':True,'parametros':{'itens':['explorer','csrss','MsMpEng']}})[1]['resultado']['reparos'][0]['sucesso'])
+    r=a.tarefa(E,{'ids':['disco-reparar'],'simular':True,'backupFeito':True,'parametros':{'itens':['C:']}})[1]['resultado']['reparos'][0];ok('reparar na hora o disco do Windows é recusado',not r['sucesso'],r['mensagem'])
     c,f=a.tarefa('/api/solucionador?simular=true',cancelar=2);ok('cancelar solucionador',f['estado']=='cancelada' or f['resultado']['reparosAutomaticos']['cancelado'],f['estado'])
     c,f=a.tarefa(E,{'ids':['limpar-temporarios'],'simular':True},cancelar=.2);ok('cancelar reparo simulado',f['estado']=='cancelada' or f['resultado']['cancelado'],(f['estado'],(f.get('resultado') or {}).get('cancelado')))
-    c,f=a.tarefa('/api/testes/memoria',cancelar=.5);ok('cancelar teste de memória',f['estado']=='cancelada',f['estado']);ok('livre depois de cancelar',a.req('/api/status')[1]['ocupado'] is False)
+    for k,s in(('memoria',4),('video',5),('armazenamento',6),('placa-mae',4)):t=time.time();c,f=a.tarefa('/api/testes',{'componentes':[k]},cancelar=s);ok('cancelar teste: '+k,f['estado']=='cancelada',(f['estado'],round(time.time()-t-s,1)))
+    ok('teste cancelado não deixa arquivo no disco',not [x for l in ('D:/','E:/','F:/',os.environ['TEMP']) if os.path.isdir(l) for x in os.listdir(l) if x.lower().startswith('ravel-cleanup-teste')]);ok('livre depois de cancelar',a.req('/api/status')[1]['ocupado'] is False)
     ok('tarefa inexistente = 404',a.req('/api/tarefas/xyz')[0]==404 and a.req('/api/tarefas/xyz/eventos')[0]==404)
     cs=[];ts=[threading.Thread(target=lambda:cs.append(a.req('/api/diagnosticos/bateria','POST')[0])) for _ in range(12)];[t.start() for t in ts];[t.join() for t in ts];ok('12 cliques juntos: nenhum erro interno',set(cs)<={202,409} and 202 in cs,sorted(cs))
     time.sleep(1)

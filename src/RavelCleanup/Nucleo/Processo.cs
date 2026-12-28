@@ -9,13 +9,15 @@ public static partial class Processo
 
     /// <summary>Executa uma ferramenta do Windows pelo caminho completo do System32, sem shell.</summary>
     public static async Task<(int Codigo, string Saida)> Rodar(string exe, IEnumerable<string> args, CancellationToken ct,
-        IProgresso? p = null, Action<double>? aoProgredir = null, TimeSpan? limite = null, bool utf16 = false)
+        IProgresso? p = null, Action<double>? aoProgredir = null, TimeSpan? limite = null, bool utf16 = false, string? entrada = null)
     {
         var caminho = Path.IsPathRooted(exe) ? exe : Path.Combine(Ambiente.Sistema32, exe);
         var enc = utf16 ? Encoding.Unicode : Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-        var si = new ProcessStartInfo(caminho) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = enc, StandardErrorEncoding = enc };
+        var si = new ProcessStartInfo(caminho) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = Encoding.ASCII, StandardOutputEncoding = enc, StandardErrorEncoding = enc };
         foreach (var a in args) si.ArgumentList.Add(a);
         using var pr = Process.Start(si) ?? throw new InvalidOperationException("Não iniciou: " + exe);
+        // Ninguém responde pela tela: a pergunta recebe a resposta combinada ou encontra a entrada fechada, em vez de esperar para sempre.
+        try { if (entrada != null) pr.StandardInput.Write(entrada); pr.StandardInput.Close(); } catch (IOException) { }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (limite is { } l) cts.CancelAfter(l);
         var sb = new StringBuilder();

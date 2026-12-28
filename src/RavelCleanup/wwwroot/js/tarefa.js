@@ -5,6 +5,9 @@ import { $, el, svg, icone, iconeEstado, ESTADOS, api, tempo, ErroApi } from './
 export const atual = { id: null, pedido: null, foto: null, fim: false };
 let fonte = null, ouvintes = { fim() {}, perdeu() {} }, ultimoPct = -1, paradoDesde = 0, falhas = 0;
 export const configurar = o => { ouvintes = o; };
+const quemOuve = [];
+/** Chamado a cada mudança de andamento, para as telas que têm andamento próprio. */
+export const ouvir = f => { quemOuve.push(f); };
 export const ativa = () => atual.id != null && !atual.fim;
 
 const guardar = () => ativa() ? sessionStorage.setItem('tarefa', JSON.stringify({ id: atual.id, pedido: atual.pedido })) : sessionStorage.removeItem('tarefa');
@@ -39,7 +42,7 @@ function receber(f) {
   atual.foto = f; atualizar();
 }
 function encerrar(f) {
-  const pedido = atual.pedido, naTela = partes?.pct.isConnected && f.estado === 'concluida' && f.decorridoSegundos > 1;
+  const pedido = atual.pedido, naTela = (partes?.pct.isConnected || document.querySelector('.andando,.bancada')) && f.estado === 'concluida' && f.decorridoSegundos > 1;
   atual.foto = f; atual.fim = true; guardar(); atualizar();
   // Deixa a linha chegar ao fim antes de trocar de tela.
   if (naTela) setTimeout(() => ouvintes.fim(f, pedido), 420); else ouvintes.fim(f, pedido);
@@ -83,7 +86,7 @@ export function tela() {
   return t;
 }
 function atualizar() {
-  const f = atual.foto; if (!f) return;
+  const f = atual.foto; if (!f) return; quemOuve.forEach(o => o());
   const pct = Math.round(f.percentual), cancelando = atual.cancelando === atual.id && atual.id != null;
   if (partes?.pct.isConnected || partes && !partes.usada) {
     partes.usada = true;

@@ -9,15 +9,16 @@ using RavelCleanup.Reparos;
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 Console.OutputEncoding = Encoding.UTF8;
 bool cli = args.Contains("--cli");
+if (args is ["--teste-video", var segV, var pidV]) return TesteVideo.Filho(int.Parse(segV), int.Parse(pidV));
 if (args is ["--vigia-driver", var pidPai]) { using var lf = LoggerFactory.Create(x => x.AddProvider(new LogArquivo())); return DriverTemporario.Vigiar(int.Parse(pidPai), lf.CreateLogger<DriverTemporario>()); }
 var b = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot") });
 b.Logging.ClearProviders(); b.Logging.AddProvider(new LogArquivo()); b.Logging.SetMinimumLevel(LogLevel.Information); b.Logging.AddFilter("Microsoft", LogLevel.Warning);
 b.WebHost.ConfigureKestrel(k => k.Listen(System.Net.IPAddress.Loopback, 0));
 b.Services.ConfigureHttpJsonOptions(o => { foreach (var c in Relatorios.Json.Converters) o.SerializerOptions.Converters.Add(c); o.SerializerOptions.Encoder = Relatorios.Json.Encoder; o.SerializerOptions.NumberHandling = Relatorios.Json.NumberHandling; });
-b.Services.AddSingleton<DriverTemporario>().AddSingleton<Sensores>().AddSingleton<GerenteTarefas>().AddSingleton<Servico>();
+b.Services.AddSingleton<DriverTemporario>().AddSingleton<Sensores>().AddSingleton<GerenteTarefas>().AddSingleton<Problemas>().AddSingleton<Solucionador>().AddSingleton<Servico>().AddSingleton<Bancada>();
 b.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(3));
 var app = b.Build();
-var sensores = app.Services.GetRequiredService<Sensores>(); var drv = app.Services.GetRequiredService<DriverTemporario>(); var ger = app.Services.GetRequiredService<GerenteTarefas>(); var svc = app.Services.GetRequiredService<Servico>();
+var sensores = app.Services.GetRequiredService<Sensores>(); var drv = app.Services.GetRequiredService<DriverTemporario>(); var ger = app.Services.GetRequiredService<GerenteTarefas>(); var svc = app.Services.GetRequiredService<Servico>(); var pb = app.Services.GetRequiredService<Problemas>(); var sol = app.Services.GetRequiredService<Solucionador>(); var banc = app.Services.GetRequiredService<Bancada>();
 AppDomain.CurrentDomain.ProcessExit += (_, _) => sensores.Dispose();
 // Fechar a janela no X não dispara ProcessExit; o Windows dá cerca de 5 s para limpar.
 using var aoFechar = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGHUP, _ => sensores.Dispose());
@@ -54,8 +55,8 @@ IResult Ruim(string m) => Results.BadRequest(new { erro = m });
 api.MapGet("/status", () => new { versao = typeof(Servico).Assembly.GetName().Version!.ToString(3), maquina = Environment.MachineName, administrador = Ambiente.Admin, arquitetura = Environment.Is64BitProcess ? "x64" : "x86", driver = drv.Situacao, temperaturaDisponivel = drv.Disponivel, pastaLogs = Ambiente.PastaLogs, ocupado = ger.Ocupado, tarefaId = ger.Atual?.Id, tarefaTipo = ger.Atual?.Tipo, gravandoSensores = sensores.ArquivoGravacao });
 api.MapGet("/componentes", () => Servico.Componentes.Select(c => new { id = c.Id, nome = c.Nome, limiteSegundos = c.LimiteS }));
 api.MapPost("/diagnosticos/{id}", (string id, int? dias) => id == "geral" || Servico.Componentes.Any(c => c.Id == id) ? Tarefa("diagnostico-" + id, t => svc.Diagnosticar(id, dias ?? 7, t)) : Results.NotFound(new { erro = "Componente desconhecido." }));
-api.MapPost("/testes/processador", (int? segundos) => Tarefa("teste-processador", async t => { var r = await Testes.Cpu(segundos ?? 25, sensores, drv, t, t.Token); return new { resultado = r, relatorio = Relatorios.Salvar("teste-processador", r) }; }));
-api.MapPost("/testes/memoria", () => Tarefa("teste-memoria", async t => { var r = await Testes.Ram(t, t.Token); return new { resultado = r, relatorio = Relatorios.Salvar("teste-memoria", r) }; }));
+api.MapGet("/testes", () => Bancada.Listar());
+api.MapPost("/testes", (PedidoTeste q) => Bancada.Validar(q) is { } e ? Ruim(e) : Tarefa("testes", t => banc.Testar(q, t)));
 api.MapGet("/tarefas/{id}", (string id) => ger.Obter(id) is { } t ? Results.Ok(t.Foto(true).Foto) : Results.NotFound());
 api.MapPost("/tarefas/{id}/cancelar", (string id) => { if (ger.Obter(id) is not { } t) return Results.NotFound(); t.Cancelar(); return Results.Accepted(); });
 api.MapGet("/tarefas/{id}/eventos", async (string id, HttpContext c) =>
@@ -81,9 +82,19 @@ api.MapGet("/sensores/eventos", async (int? intervaloMs, HttpContext c) =>
 });
 api.MapPost("/sensores/gravacao/iniciar", () => new { arquivo = sensores.IniciarGravacao() });
 api.MapPost("/sensores/gravacao/parar", () => new { arquivo = sensores.PararGravacao() });
-api.MapGet("/reparos", () => Catalogo.Todos.Select(r => new { r.Id, r.Nivel, r.Titulo, r.Descricao, r.Impacto, r.Duracao }));
+api.MapGet("/reparos", () => Catalogo.Todos.Select(r => new { r.Id, r.Nivel, r.Titulo, r.Descricao, r.Impacto, r.Duracao, r.Escolha, r.Irreversivel }));
 api.MapPost("/reparos/executar", (PedidoReparo q) => Servico.Validar(q) is { } e ? Ruim(e) : Tarefa("reparo", async t => await svc.Reparar(q, t, t.Token)));
 api.MapPost("/solucionador", (bool? simular, int? dias) => simular != true && !Ambiente.Admin ? Ruim("O solucionador exige execução como administrador.") : Tarefa("solucionador", t => svc.Solucionar(simular == true, dias ?? 7, t)));
+api.MapGet("/problemas", () => pb.Listar());
+api.MapPost("/problemas/resolver", (PedidoSolucao q) => sol.Validar(q) is { } e ? Ruim(e) : Tarefa("solucao", t => sol.Resolver(q, t)));
+// O que dá para escolher numa ação que pede escolha; o id volta em parametros.itens.
+api.MapGet("/escolhas/{id}", async (string id, string? por, CancellationToken ct) => id switch
+{
+    "programas-fechar" => Results.Ok((await Programas.Listar(por == "processador", ct)).Select(x => new { x.Id, x.Nome, detalhe = $"{x.MemoriaMB:N0} MB de memória, {x.CpuPct:0.#}% do processador" })),
+    "inicializacao-desativar" or "inicializacao-reativar" => Results.Ok(Inicializacao.Listar().Where(x => x.Ativo == (id == "inicializacao-desativar")).Select(x => new { x.Id, x.Nome, detalhe = x.Origem == "usuario" ? "Só para o usuário logado" : "Para todos os usuários" })),
+    "disco-reparar" => Results.Ok(Catalogo.OutrosVolumes().Select(x => new { id = x.Letra, nome = $"{x.Letra} {x.Nome}", detalhe = $"{x.GB:N0} GB" })),
+    _ => Results.NotFound(new { erro = "Esta ação não tem o que escolher." })
+});
 api.MapGet("/relatorios", () => new DirectoryInfo(Ambiente.PastaLogs).GetFiles().Where(f => f.Extension is ".json" or ".html" or ".csv").OrderByDescending(f => f.LastWriteTimeUtc).Select(f => new { nome = f.Name, data = f.LastWriteTime, bytes = f.Length }));
 api.MapGet("/relatorios/{nome}", (string nome) =>
 {
@@ -110,8 +121,8 @@ async Task<int> Cli()
     var r = args.Where(a => !a.StartsWith("--")).ToArray(); var oque = r.FirstOrDefault() ?? "geral"; bool sim = !args.Contains("--executar");
     var t = ger.Iniciar("cli", async x => oque switch
     {
-        "sensores" => sensores.Ler(), "teste-processador" => await Testes.Cpu(25, sensores, drv, x, x.Token), "teste-memoria" => await Testes.Ram(x, x.Token), "solucionador" => await svc.Solucionar(sim, 7, x),
-        "reparo" => Servico.Validar(new(r[1..], r[1..], sim)) is { } e ? throw new ArgumentException(e) : await svc.Reparar(new(r[1..], r[1..], sim), x, x.Token), _ when oque == "geral" || Servico.Componentes.Any(c => c.Id == oque) => await svc.Diagnosticar(oque, 7, x), _ => throw new ArgumentException("Comando desconhecido: " + oque)
+        "sensores" => sensores.Ler(), _ when oque == "testar" => Bancada.Validar(new(r.Length > 1 ? r[1..] : Bancada.Pecas.Select(c => c.Id).ToArray())) is { } e ? throw new ArgumentException(e) : await banc.Testar(new(r.Length > 1 ? r[1..] : Bancada.Pecas.Select(c => c.Id).ToArray(), args.Contains("--completo")), x), "solucionador" => await svc.Solucionar(sim, 7, x),
+        "reparo" => Servico.Validar(new(r[1..], r[1..], sim)) is { } e2 ? throw new ArgumentException(e2) : await svc.Reparar(new(r[1..], r[1..], sim), x, x.Token), _ when oque == "geral" || Servico.Componentes.Any(c => c.Id == oque) => await svc.Diagnosticar(oque, 7, x), _ => throw new ArgumentException("Comando desconhecido: " + oque)
     })!;
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; t.Cancelar(); };
     while (true) { var (_, _, m, fim) = t.Foto(false); if (fim) break; await Task.WhenAny(m, Task.Delay(1000)); }

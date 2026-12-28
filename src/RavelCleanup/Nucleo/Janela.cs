@@ -19,6 +19,12 @@ public static class Janela
         }
         using var p = Process.Start(new ProcessStartInfo(Path.Combine(Ambiente.PastaWindows, "explorer.exe"), $"\"{link}\"") { UseShellExecute = false });
     }
+    /// <summary>Abre um endereço (https:, windowsdefender:) no programa padrão de quem está logado, sem elevação.</summary>
+    public static void AbrirComoUsuario(string endereco)
+    {
+        Exception? erro = null; var t = new Thread(() => { try { PeloExplorer(endereco, ""); } catch (Exception e) { erro = e; } }); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(TimeSpan.FromSeconds(10));
+        if (erro != null) throw new InvalidOperationException("O Windows não abriu " + endereco + ": " + erro.Message.Trim());
+    }
     // Pede ao Explorer da área de trabalho que inicie o programa: ele roda sem elevação, então o filho também.
     static void PeloExplorer(string exe, string args)
     {

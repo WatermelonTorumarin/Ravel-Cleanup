@@ -32,7 +32,9 @@ const DESENHOS = {
   logs: ['M6 3h9l4 4v14H6z', 'M9 11h7M9 14.500h7M9 18h4'],
   geral: ['M20.500 3.500l-8.300 8.300', 'M8.800 9.700l5.500 5.500c-1.800 3.300-5.300 5.300-10.800 5.300.2-5.500 2-9 5.300-10.800z', 'M7.500 20c.9-1 1.500-2 1.900-3.300M4 16.500c1-.9 2-1.500 3.300-1.900'],
   lupa: ['M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13z', 'M15.500 15.500L20 20'],
+  testar: ['M4.500 17.500a9 9 0 1 1 15 0', 'M12 13l4-5', 'M12 13h.01', 'M8 20.500h8'],
   voltar: ['M15 5l-7 7 7 7'],
+  ferramenta: ['M14.500 6.500a4 4 0 0 1 5-3.800l-2.500 2.500 1.800 1.800 2.500-2.500a4 4 0 0 1-5.300 4.900L7 18.500A2.100 2.100 0 0 1 4 15.500l9.100-9z'],
 };
 export function icone(nome) {
   return svg('svg', { class: 'i', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...DESENHOS[nome].map(d => svg('path', { d })));
@@ -42,7 +44,8 @@ export const ESTADOS = { ok: 'Funcionando bem', atencao: 'Atenção', critico: '
 export function iconeEstado(e) {
   const s = svg('svg', { class: 'i', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
   if (e === 'ok') s.append(svg('circle', { cx: 12, cy: 12, r: 9 }), svg('path', { d: 'M8 12.300l2.800 2.800L16 9.500' }));
-  else if (e === 'atencao') s.append(svg('path', { class: 'f', d: 'M12 3.500l9 16H3z' }), svg('path', { class: 'm', d: 'M12 9.500v4M12 16.700v.01' }));
+  // A linha de pulso do logo, que sobe e vira o triângulo de aviso.
+  else if (e === 'atencao') s.append(svg('path', { class: 'f', d: 'M1.500 19.800h3.300L11.100 4.600a1 1 0 0 1 1.800 0l6.300 15.200h3.300' }), svg('path', { class: 'm', d: 'M12 11.200v3.300M12 18.400v.01' }));
   else if (e === 'critico') s.append(svg('path', { class: 'f', d: 'M8 3h8l5 5v8l-5 5H8l-5-5V8z' }), svg('path', { class: 'm', d: 'M9 9l6 6M15 9l-6 6' }));
   else s.append(svg('circle', { cx: 12, cy: 12, r: 9 }), svg('path', { d: 'M9.700 9.700a2.300 2.300 0 1 1 3.300 2.100c-.7.35-1 .8-1 1.500M12 16.300v.01' }));
   return s;
